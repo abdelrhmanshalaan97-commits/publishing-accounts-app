@@ -1,0 +1,278 @@
+/** حسابات دور النشر: خادم البيانات. يُلصق في Extensions > Apps Script داخل شيت جوجل. */
+var SEED = null; /*SEED*/
+
+var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات';
+var HEAD = {};
+HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع'];
+HEAD[T_PUB] = ['دار النشر', 'الجناح', 'المسؤول', 'التليفون', 'ملاحظة'];
+HEAD[T_USERS] = ['الاسم', 'الصلاحية', 'مفعّل', 'بصمة الرمز', 'تاريخ الإضافة'];
+HEAD[T_LOG] = ['الوقت', 'المستخدم', 'الإجراء', 'المعرّف', 'قبل', 'بعد'];
+var EDITOR = 'محرر', VIEWER = 'مشاهد', YES = 'نعم', NO = 'لا';
+var FROM = 'عليه', TO = 'له';
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('حسابات الدور')
+    .addItem('1. تجهيز الشيت', 'setup')
+    .addItem('2. إضافة مستخدم', 'addUser')
+    .addItem('إيقاف مستخدم', 'disableUser')
+    .addToUi();
+}
+
+function setup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  PropertiesService.getScriptProperties().setProperty('SS_ID', ss.getId());
+  Object.keys(HEAD).forEach(function (name) {
+    if (ss.getSheetByName(name)) return;
+    var sh = ss.insertSheet(name);
+    // نص عادي حتى لا تُحذف أصفار التليفونات أو ينقلب اليوم والشهر
+    sh.getRange(1, 1, sh.getMaxRows(), HEAD[name].length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, HEAD[name].length).setValues([HEAD[name]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.setRightToLeft(true);
+  });
+  var added = 0;
+  if (SEED && sheet_(T_TX).getLastRow() < 2 && sheet_(T_PUB).getLastRow() < 2) {
+    append_(T_PUB, Object.keys(SEED.publishersMeta).map(function (n) {
+      var m = SEED.publishersMeta[n];
+      return [n, m.booth || '', m.contact || '', m.phone || '', m.sheetNote || ''];
+    }));
+    append_(T_TX, SEED.transactions.map(txRow_));
+    added = SEED.transactions.length;
+  }
+  SpreadsheetApp.getUi().alert('تم تجهيز الشيت.' + (added ? ' نُقلت ' + added + ' عملية.' : '') + '\nالخطوة التالية: إضافة مستخدم.');
+}
+
+function addUser() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('إضافة مستخدم', 'اسم المستخدم:', ui.ButtonSet.OK_CANCEL);
+  var name = r.getResponseText().trim();
+  if (r.getSelectedButton() !== ui.Button.OK || !name) return;
+  if (rows_(T_USERS).some(function (u) { return String(u[0]).trim() === name && u[2] === YES; })) {
+    ui.alert('يوجد مستخدم مفعّل بهذا الاسم. أوقفه أولًا لإصدار رمز جديد.');
+    return;
+  }
+  var a = ui.alert('صلاحية ' + name, 'هل يُسمح له بالإضافة والتعديل والحذف؟\nنعم = محرر، لا = مشاهد فقط', ui.ButtonSet.YES_NO_CANCEL);
+  if (a !== ui.Button.YES && a !== ui.Button.NO) return;
+  var code = newCode_();
+  append_(T_USERS, [[name, a === ui.Button.YES ? EDITOR : VIEWER, YES, hash_(clean_(code)), new Date().toISOString()]]);
+  ui.alert('رمز دخول ' + name, code + '\n\nانسخه الآن وأرسله له وحده. لن يظهر مرة أخرى.', ui.ButtonSet.OK);
+}
+
+function disableUser() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('إيقاف مستخدم', 'اسم المستخدم:', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var name = r.getResponseText().trim(), n = 0;
+  rows_(T_USERS).forEach(function (u, i) {
+    if (String(u[0]).trim() === name && u[2] === YES) { sheet_(T_USERS).getRange(i + 2, 3).setValue(NO); n++; }
+  });
+  ui.alert(n ? 'تم إيقاف ' + name + '.' : 'لا يوجد مستخدم مفعّل بهذا الاسم.');
+}
+
+function doGet() { return out_({ ok: true, service: 'publishing-accounts' }); }
+
+function doPost(e) {
+  try {
+    var req = JSON.parse(e.postData.contents);
+    var user = auth_(req.code);
+    if (!user) return out_({ ok: false, error: 'unauthorized' });
+    if (req.action !== 'list' && user.role !== EDITOR) return out_({ ok: false, error: 'forbidden' });
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) return out_({ ok: false, error: 'busy' });
+    try {
+      var extra = {};
+      if (req.action === 'save') save_(req, user);
+      else if (req.action === 'delete') remove_(req, user);
+      else if (req.action === 'import') extra = import_(req, user);
+      else if (req.action !== 'list') fail_('bad_request');
+      SpreadsheetApp.flush();
+      var snap = snapshot_();
+      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, result: extra });
+    } finally { lock.releaseLock(); }
+  } catch (err) {
+    if (err && err.code) return out_({ ok: false, error: err.code });
+    console.error(err);
+    return out_({ ok: false, error: 'server' });
+  }
+}
+
+function save_(req, user) {
+  var tx = validTx_(req.tx);
+  tx.publisher = ensurePub_(tx.publisher, req.booth);
+  var cur = find_(tx.id);
+  if (!cur) {
+    if (req.rev) fail_('conflict'); // حُذفت أثناء التعديل
+    append_(T_TX, [txRow_(tx)]);
+    log_(user, 'إضافة', tx.id, '', tx);
+    return;
+  }
+  if (!req.rev) { // إعادة إرسال بعد انقطاع: لا تُكرَّر العملية
+    if (rev_(tx) === cur.tx.rev) return;
+    fail_('conflict');
+  }
+  if (req.rev !== cur.tx.rev) fail_('conflict');
+  write_(T_TX, cur.row, [txRow_(tx)]);
+  log_(user, 'تعديل', tx.id, cur.tx, tx);
+}
+
+function remove_(req, user) {
+  var cur = find_(String(req.id || ''));
+  if (!cur) return;
+  if (req.rev !== cur.tx.rev) fail_('conflict');
+  sheet_(T_TX).deleteRow(cur.row);
+  log_(user, 'حذف', cur.tx.id, cur.tx, '');
+}
+
+function import_(req, user) {
+  var list = req.items;
+  if (!Array.isArray(list) || !list.length || list.length > 2000) fail_('bad_request');
+  var have = {}, add = [];
+  readTx_().list.forEach(function (r) { have[r.tx.id] = 1; });
+  list = list.map(validTx_);
+  list.forEach(function (tx) {
+    if (have[tx.id]) return;
+    have[tx.id] = 1;
+    add.push(tx);
+  });
+  var names = {};
+  add.forEach(function (tx) {
+    var k = norm_(tx.publisher);
+    if (!names[k]) names[k] = ensurePub_(tx.publisher, '');
+    tx.publisher = names[k];
+  });
+  if (add.length) {
+    append_(T_TX, add.map(txRow_));
+    log_(user, 'استيراد', '', '', { count: add.length, ids: add.map(function (t) { return t.id; }).join(' ').slice(0, 20000) });
+  }
+  return { added: add.length, skipped: list.length - add.length };
+}
+
+function snapshot_() {
+  var r = readTx_(), pubs = {};
+  rows_(T_PUB).forEach(function (p) {
+    var n = text_(p[0]);
+    if (n) pubs[n] = { booth: text_(p[1]), contact: text_(p[2]), phone: text_(p[3]), sheetNote: text_(p[4]) };
+  });
+  return { tx: r.list.map(function (x) { return x.tx; }), pubs: pubs, problems: r.problems };
+}
+
+/** يقرأ العمليات، ويعطي معرّفًا لأي صف أُضيف يدويًا في الشيت أو نُسخ. */
+function readTx_() {
+  var seen = {}, list = [], problems = [];
+  rows_(T_TX).forEach(function (r, i) {
+    if (r.every(function (c) { return c === ''; })) return;
+    var row = i + 2, type = text_(r[3]), amount = num_(r[4]), date = date_(r[1]), pub = text_(r[2]);
+    if (!pub || !(amount > 0) || (type !== FROM && type !== TO) || date === null) { problems.push(row); return; }
+    var id = text_(r[0]);
+    if (!/^[\w-]{1,80}$/.test(id) || seen[id]) {
+      id = 'sh_' + Utilities.getUuid();
+      write_(T_TX, row, [[id]]);
+    }
+    seen[id] = 1;
+    var tx = { id: id, date: date, publisher: pub, type: type === FROM ? 'from_them' : 'to_them', amount: amount,
+      parcels: Math.floor(num_(r[5])) || null, note: text_(r[6]), payDate: date_(r[7]) || '' };
+    tx.rev = rev_(tx);
+    list.push({ row: row, tx: tx });
+  });
+  return { list: list, problems: problems };
+}
+
+function find_(id) {
+  return readTx_().list.filter(function (x) { return x.tx.id === id; })[0] || null;
+}
+
+function validTx_(t) {
+  t = t || {};
+  var s = function (v, max) { return String(v == null ? '' : v).trim().slice(0, max); };
+  var tx = { id: s(t.id, 81), date: s(t.date, 10), publisher: s(t.publisher, 200).replace(/\s+/g, ' '), type: t.type,
+    amount: Number(t.amount), parcels: Math.floor(Number(t.parcels)) || null, note: s(t.note, 2000), payDate: s(t.payDate, 10) };
+  var okDate = function (d) { return d === '' || date_(d) === d; };
+  if (!/^[\w-]{1,80}$/.test(tx.id) || !tx.publisher || !isFinite(tx.amount) || tx.amount <= 0 || tx.amount > 1e12 ||
+    (tx.type !== 'from_them' && tx.type !== 'to_them') || !okDate(tx.date) || !okDate(tx.payDate) || tx.parcels < 0) fail_('bad_request');
+  return tx;
+}
+
+function ensurePub_(name, booth) {
+  booth = String(booth || '').trim().slice(0, 50);
+  var k = norm_(name), rows = rows_(T_PUB);
+  for (var i = 0; i < rows.length; i++) {
+    if (norm_(text_(rows[i][0])) !== k) continue;
+    if (booth && text_(rows[i][1]) !== booth) sheet_(T_PUB).getRange(i + 2, 2).setNumberFormat('@').setValue(safe_(booth));
+    return text_(rows[i][0]);
+  }
+  append_(T_PUB, [[name, booth, '', '', '']]);
+  return name;
+}
+
+function auth_(code) {
+  code = clean_(code);
+  if (code.length < 16) return null;
+  var h = hash_(code);
+  var u = rows_(T_USERS).filter(function (r) { return r[3] === h && r[2] === YES; })[0];
+  return u ? { name: String(u[0]), role: u[1] === EDITOR ? EDITOR : VIEWER } : null;
+}
+
+function newCode_() {
+  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+  var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+  for (var i = 0; i < 20; i++) s += (i && i % 5 === 0 ? '-' : '') + abc[(b[i] + 256) % 32];
+  return s;
+}
+function clean_(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function hash_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
+}
+function rev_(t) {
+  return hash_(JSON.stringify([t.date || '', t.publisher, t.type, Number(t.amount), t.parcels || null, t.note || '', t.payDate || ''])).slice(0, 16);
+}
+function norm_(s) {
+  return String(s || '').trim().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function txRow_(t) {
+  return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || ''];
+}
+function ss_() {
+  var id = PropertiesService.getScriptProperties().getProperty('SS_ID');
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+function sheet_(name) { return ss_().getSheetByName(name) || fail_('not_ready'); }
+function rows_(name) {
+  var sh = sheet_(name), n = sh.getLastRow() - 1;
+  return n > 0 ? sh.getRange(2, 1, n, HEAD[name].length).getValues() : [];
+}
+function write_(name, row, values) {
+  sheet_(name).getRange(row, 1, values.length, values[0].length).setNumberFormat('@')
+    .setValues(values.map(function (r) { return r.map(function (v) { return safe_(v); }); }));
+}
+function append_(name, values) {
+  if (!values.length) return;
+  var sh = sheet_(name), row = sh.getLastRow() + 1, need = row + values.length - 1 - sh.getMaxRows();
+  if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
+  write_(name, row, values);
+}
+function log_(user, action, id, before, after) {
+  var j = function (v) { return v ? JSON.stringify(v) : ''; };
+  append_(T_LOG, [[new Date().toISOString(), user.name, action, id, j(before), j(after)]]);
+}
+/** يمنع تفسير النص كمعادلة. */
+function safe_(v) { v = String(v == null ? '' : v); return v.charAt(0) === '=' ? '\u200B' + v : v; }
+function text_(v) { return String(v == null ? '' : v).replace(/^\u200B/, '').trim(); }
+function latin_(s) { return s.replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 1632; }); }
+function num_(v) { return typeof v === 'number' ? v : Number(latin_(text_(v)).replace(/[,،٬$\s]/g, '').replace('٫', '.')); }
+/** YYYY-MM-DD أو يوم/شهر/سنة. يعيد '' للفارغ وnull لغير الصالح. */
+function date_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  var s = latin_(text_(v)), m, y, mo, d;
+  if (!s) return '';
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s))) { y = +m[3]; mo = +m[2]; d = +m[1]; }
+  else return null;
+  var t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
+  return t.toISOString().slice(0, 10);
+}
+function fail_(code) { var e = new Error(code); e.code = code; throw e; }
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
