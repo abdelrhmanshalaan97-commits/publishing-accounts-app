@@ -1,17 +1,19 @@
 /** حسابات دور النشر: خادم البيانات. يُلصق في Extensions > Apps Script داخل شيت جوجل.
- * @OnlyCurrentDoc الإذن لهذا الشيت وحده.
+ * الأذونات في appsscript.json: هذا الشيت، وملفات Drive التي ينشئها التطبيق فقط.
  */
 var SEED = null; /*SEED*/
 
 var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات';
 var HEAD = {};
-HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع', 'العملة'];
+HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع', 'العملة', 'المرفق'];
 HEAD[T_PUB] = ['دار النشر', 'الجناح', 'المسؤول', 'التليفون', 'ملاحظة'];
 HEAD[T_USERS] = ['الاسم', 'الصلاحية', 'مفعّل', 'بصمة الرمز', 'تاريخ الإضافة'];
 HEAD[T_LOG] = ['الوقت', 'المستخدم', 'الإجراء', 'المعرّف', 'قبل', 'بعد'];
 var EDITOR = 'محرر', VIEWER = 'مشاهد', YES = 'نعم', NO = 'لا';
 var CUR = { '$': 'دولار', 'ج.م': 'جنيه مصري', 'ر.س': 'ريال سعودي', '£': 'جنيه إسترليني' };
 var FROM = 'عليه', TO = 'له';
+var TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
+var MAX_B64 = 7000000; // نحو 5 ميجابايت
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('حسابات الدور')
@@ -91,6 +93,7 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     var user = auth_(req.code);
     if (!user) return out_({ ok: false, error: 'unauthorized' });
+    if (req.action === 'file') return out_({ ok: true, file: file_(req) });
     if (req.action !== 'list' && user.role !== EDITOR) return out_({ ok: false, error: 'forbidden' });
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) return out_({ ok: false, error: 'busy' });
@@ -98,11 +101,12 @@ function doPost(e) {
       var extra = {};
       if (req.action === 'save') save_(req, user);
       else if (req.action === 'delete') remove_(req, user);
+      else if (req.action === 'attach') attach_(req, user);
       else if (req.action === 'import') extra = import_(req, user);
       else if (req.action !== 'list') fail_('bad_request');
       SpreadsheetApp.flush();
       var snap = snapshot_();
-      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, result: extra });
+      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, files: typeof Drive !== 'undefined', result: extra });
     } finally { lock.releaseLock(); }
   } catch (err) {
     if (err && err.code) return out_({ ok: false, error: err.code });
@@ -115,6 +119,7 @@ function save_(req, user) {
   var tx = validTx_(req.tx);
   tx.publisher = ensurePub_(tx.publisher, req.booth);
   var cur = find_(tx.id);
+  if (cur && cur.tx.file) tx.file = cur.tx.file; // التعديل لا يمسح المرفق
   if (!cur) {
     if (req.rev) fail_('conflict'); // حُذفت أثناء التعديل
     append_(T_TX, [txRow_(tx)]);
@@ -128,6 +133,40 @@ function save_(req, user) {
   if (req.rev !== cur.tx.rev) fail_('conflict');
   write_(T_TX, cur.row, [txRow_(tx)]);
   log_(user, 'تعديل', tx.id, cur.tx, tx);
+}
+
+/** يحفظ صورة الفاتورة أو ملفها خاصًا في Drive المالك ويربطه بالعملية. */
+function attach_(req, user) {
+  var cur = find_(String(req.id || ''));
+  if (!cur) fail_('conflict');
+  var mime = String(req.mime || ''), data = String(req.data || '');
+  if (!TYPES.hasOwnProperty(mime) || !data || data.length > MAX_B64) fail_('bad_file');
+  var name = 'فاتورة ' + cur.tx.publisher + ' ' + (cur.tx.date || '') + TYPES[mime];
+  var blob = Utilities.newBlob(Utilities.base64Decode(data), mime, name);
+  var made = Drive.Files.create({ name: name, parents: [folder_()] }, blob);
+  var head = sheet_(T_TX).getRange(1, HEAD[T_TX].length);
+  if (!head.getValue()) head.setValue('المرفق').setFontWeight('bold');
+  sheet_(T_TX).getRange(cur.row, HEAD[T_TX].length).setNumberFormat('@').setValue(made.id);
+  log_(user, 'مرفق', cur.tx.id, cur.tx.file || '', made.id);
+}
+
+/** يعيد المرفق لمن معه رمز صحيح؛ الملف نفسه لا يُشارك برابط عام. */
+function file_(req) {
+  var cur = find_(String(req.id || ''));
+  if (!cur || !cur.tx.file) fail_('no_file');
+  var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(cur.tx.file) + '?alt=media';
+  var r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) fail_('no_file');
+  var blob = r.getBlob(), mime = String(blob.getContentType()).split(';')[0];
+  return { mime: TYPES.hasOwnProperty(mime) ? mime : 'application/octet-stream', data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function folder_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty('folder');
+  if (id) return id;
+  id = Drive.Files.create({ name: 'مرفقات حسابات دور النشر', mimeType: 'application/vnd.google-apps.folder' }).id;
+  props.setProperty('folder', id);
+  return id;
 }
 
 function remove_(req, user) {
@@ -184,8 +223,10 @@ function readTx_() {
       write_(T_TX, row, [[id]]);
     }
     seen[id] = 1;
+    var file = text_(r[9]);
     var tx = { id: id, date: date, publisher: pub, type: type === FROM ? 'from_them' : 'to_them', amount: amount, currency: cur,
       parcels: Math.floor(num_(r[5])) || null, note: text_(r[6]), payDate: date_(r[7]) || '' };
+    if (/^[\w-]{10,100}$/.test(file)) tx.file = file;
     tx.rev = rev_(tx);
     list.push({ row: row, tx: tx });
   });
@@ -239,7 +280,7 @@ function hash_(s) {
     .map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
 }
 function rev_(t) {
-  return hash_(JSON.stringify([t.date || '', t.publisher, t.type, Number(t.amount), t.parcels || null, t.note || '', t.payDate || '', t.currency || '$'])).slice(0, 16);
+  return hash_(JSON.stringify([t.date || '', t.publisher, t.type, Number(t.amount), t.parcels || null, t.note || '', t.payDate || '', t.currency || '$'].concat(t.file ? [t.file] : []))).slice(0, 16);
 }
 function norm_(s) {
   return String(s || '').trim().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه')
@@ -247,7 +288,7 @@ function norm_(s) {
 }
 
 function txRow_(t) {
-  return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || '', CUR[t.currency || '$']];
+  return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || '', CUR[t.currency || '$'], t.file || ''];
 }
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name) { return ss_().getSheetByName(name) || fail_('not_ready'); }

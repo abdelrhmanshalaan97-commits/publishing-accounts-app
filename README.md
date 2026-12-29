@@ -13,3 +13,6 @@
 
 ## عند التحديث
 غيّر رقم الإصدار في `sw.js`. وبعد تعديل `Code.gs` انشر إصدارًا جديدًا من النشر نفسه (Manage deployments) ليبقى الرابط ثابتًا.
+
+## مرفقات الفواتير
+انسخ `apps-script/Code.gs` و`apps-script/appsscript.json` إلى محرر Apps Script، ثم أصدر إصدارًا جديدًا من Manage deployments ووافق على الإذن. تظهر خانة المرفق في التطبيق بعدها.
