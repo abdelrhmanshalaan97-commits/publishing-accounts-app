@@ -3,11 +3,12 @@ var SEED = null; /*SEED*/
 
 var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات';
 var HEAD = {};
-HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع'];
+HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع', 'العملة'];
 HEAD[T_PUB] = ['دار النشر', 'الجناح', 'المسؤول', 'التليفون', 'ملاحظة'];
 HEAD[T_USERS] = ['الاسم', 'الصلاحية', 'مفعّل', 'بصمة الرمز', 'تاريخ الإضافة'];
 HEAD[T_LOG] = ['الوقت', 'المستخدم', 'الإجراء', 'المعرّف', 'قبل', 'بعد'];
 var EDITOR = 'محرر', VIEWER = 'مشاهد', YES = 'نعم', NO = 'لا';
+var CUR = { '$': 'دولار', 'ج.م': 'جنيه مصري', 'ر.س': 'ريال سعودي', '£': 'جنيه إسترليني' };
 var FROM = 'عليه', TO = 'له';
 
 function onOpen() {
@@ -22,7 +23,11 @@ function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   PropertiesService.getScriptProperties().setProperty('SS_ID', ss.getId());
   Object.keys(HEAD).forEach(function (name) {
-    if (ss.getSheetByName(name)) return;
+    var old = ss.getSheetByName(name);
+    if (old) { // يضيف الأعمدة الجديدة إلى شيت جُهّز من قبل
+      old.getRange(1, 1, 1, HEAD[name].length).setValues([HEAD[name]]);
+      return;
+    }
     var sh = ss.insertSheet(name);
     // نص عادي حتى لا تُحذف أصفار التليفونات أو ينقلب اليوم والشهر
     sh.getRange(1, 1, sh.getMaxRows(), HEAD[name].length).setNumberFormat('@');
@@ -161,15 +166,15 @@ function readTx_() {
   var seen = {}, list = [], problems = [];
   rows_(T_TX).forEach(function (r, i) {
     if (r.every(function (c) { return c === ''; })) return;
-    var row = i + 2, type = text_(r[3]), amount = num_(r[4]), date = date_(r[1]), pub = text_(r[2]);
-    if (!pub || !(amount > 0) || (type !== FROM && type !== TO) || date === null) { problems.push(row); return; }
+    var row = i + 2, type = text_(r[3]), amount = num_(r[4]), date = date_(r[1]), pub = text_(r[2]), cur = cur_(r[8]);
+    if (!pub || !(amount > 0) || (type !== FROM && type !== TO) || date === null || !cur) { problems.push(row); return; }
     var id = text_(r[0]);
     if (!/^[\w-]{1,80}$/.test(id) || seen[id]) {
       id = 'sh_' + Utilities.getUuid();
       write_(T_TX, row, [[id]]);
     }
     seen[id] = 1;
-    var tx = { id: id, date: date, publisher: pub, type: type === FROM ? 'from_them' : 'to_them', amount: amount,
+    var tx = { id: id, date: date, publisher: pub, type: type === FROM ? 'from_them' : 'to_them', amount: amount, currency: cur,
       parcels: Math.floor(num_(r[5])) || null, note: text_(r[6]), payDate: date_(r[7]) || '' };
     tx.rev = rev_(tx);
     list.push({ row: row, tx: tx });
@@ -185,9 +190,9 @@ function validTx_(t) {
   t = t || {};
   var s = function (v, max) { return String(v == null ? '' : v).trim().slice(0, max); };
   var tx = { id: s(t.id, 81), date: s(t.date, 10), publisher: s(t.publisher, 200).replace(/\s+/g, ' '), type: t.type,
-    amount: Number(t.amount), parcels: Math.floor(Number(t.parcels)) || null, note: s(t.note, 2000), payDate: s(t.payDate, 10) };
+    amount: Number(t.amount), currency: t.currency || '$', parcels: Math.floor(Number(t.parcels)) || null, note: s(t.note, 2000), payDate: s(t.payDate, 10) };
   var okDate = function (d) { return d === '' || date_(d) === d; };
-  if (!/^[\w-]{1,80}$/.test(tx.id) || !tx.publisher || !isFinite(tx.amount) || tx.amount <= 0 || tx.amount > 1e12 ||
+  if (!CUR.hasOwnProperty(tx.currency) || !/^[\w-]{1,80}$/.test(tx.id) || !tx.publisher || !isFinite(tx.amount) || tx.amount <= 0 || tx.amount > 1e12 ||
     (tx.type !== 'from_them' && tx.type !== 'to_them') || !okDate(tx.date) || !okDate(tx.payDate) || tx.parcels < 0) fail_('bad_request');
   return tx;
 }
@@ -224,7 +229,7 @@ function hash_(s) {
     .map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
 }
 function rev_(t) {
-  return hash_(JSON.stringify([t.date || '', t.publisher, t.type, Number(t.amount), t.parcels || null, t.note || '', t.payDate || ''])).slice(0, 16);
+  return hash_(JSON.stringify([t.date || '', t.publisher, t.type, Number(t.amount), t.parcels || null, t.note || '', t.payDate || '', t.currency || '$'])).slice(0, 16);
 }
 function norm_(s) {
   return String(s || '').trim().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه')
@@ -232,7 +237,7 @@ function norm_(s) {
 }
 
 function txRow_(t) {
-  return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || ''];
+  return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || '', CUR[t.currency || '$']];
 }
 function ss_() {
   var id = PropertiesService.getScriptProperties().getProperty('SS_ID');
@@ -259,6 +264,16 @@ function log_(user, action, id, before, after) {
 }
 /** يمنع تفسير النص كمعادلة. */
 function safe_(v) { v = String(v == null ? '' : v); return v.charAt(0) === '=' ? '\u200B' + v : v; }
+/** عملة الصف: الفارغ دولار، وnull لغير المعروف. */
+function cur_(v) {
+  var s = norm_(text_(v));
+  if (!s) return '$';
+  if (s === '£' || s === 'gbp' || s.indexOf('سترلين') >= 0) return '£';
+  if (s === '$' || s === 'usd' || s.indexOf('دولار') >= 0) return '$';
+  if (s === 'ر.س' || s === 'sar' || s.indexOf('ريال') >= 0) return 'ر.س';
+  if (s === 'ج.م' || s === 'egp' || s.indexOf('جنيه') >= 0) return 'ج.م';
+  return null;
+}
 function text_(v) { return String(v == null ? '' : v).replace(/^\u200B/, '').trim(); }
 function latin_(s) { return s.replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 1632; }); }
 function num_(v) { return typeof v === 'number' ? v : Number(latin_(text_(v)).replace(/[,،٬$\s]/g, '').replace('٫', '.')); }

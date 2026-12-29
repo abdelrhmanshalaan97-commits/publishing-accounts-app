@@ -386,6 +386,7 @@
     .viewer [data-write], .viewer #quickAddForPublisherBtn { display: none !important; }
     .viewer .main-grid { grid-template-columns: 1fr; }
     .btn:disabled { opacity: .55; cursor: wait; }
+    .cur-line { display: block; white-space: nowrap; }
     @media print {
       .no-print { display: none !important; }
       body { background: #fff !important; color: #000 !important; }
@@ -419,11 +420,12 @@
       <div class="header-actions no-print">
         <button id="installBtn" type="button" class="btn btn-primary hidden">📲 تثبيت الأيقونة على الموبايل</button>
         <button id="installGuideBtn" type="button" class="btn">طريقة الأيقونة</button>
-        <select id="currencySelect" aria-label="العملة" class="input input-sm">
+        <select id="currencySelect" aria-label="عرض العملة" class="input input-sm">
+          <option value="">كل العملات</option>
           <option value="$">$ دولار</option>
-          <option value="ج.م">ج.م مصري</option>
-          <option value="ر.س">ر.س سعودي</option>
-          <option value="">بدون عملة</option>
+          <option value="ج.م">ج.م جنيه مصري</option>
+          <option value="ر.س">ر.س ريال سعودي</option>
+          <option value="£">£ جنيه إسترليني</option>
         </select>
         <button id="refreshBtn" type="button" class="btn">تحديث</button>
         <button id="toggleToolsBtn" type="button" class="btn">خيارات الشيت</button>
@@ -514,9 +516,19 @@
               <input id="amountInput" type="number" inputmode="decimal" step="0.01" min="0.01" class="input tabular-nums" placeholder="0.00" required />
             </div>
             <div class="field">
-              <label for="dateInput">التاريخ *</label>
-              <input id="dateInput" type="date" class="input tabular-nums" required />
+              <label for="txCurrencyInput">العملة *</label>
+              <select id="txCurrencyInput" class="input">
+                <option value="$">$ دولار</option>
+                <option value="ج.م">ج.م جنيه مصري</option>
+                <option value="ر.س">ر.س ريال سعودي</option>
+                <option value="£">£ جنيه إسترليني</option>
+              </select>
             </div>
+          </div>
+
+          <div class="field">
+            <label for="dateInput">التاريخ *</label>
+            <input id="dateInput" type="date" class="input tabular-nums" required />
           </div>
 
           <div class="row-2">
@@ -608,7 +620,7 @@
             </div>
           </div>
 
-          <div class="ratio-wrap">
+          <div id="resRatio" class="ratio-wrap">
             <div class="ratio-labels">
               <span>عليه (<span id="resFromPct" class="tabular-nums">0%</span>)</span>
               <span>له (<span id="resToPct" class="tabular-nums">0%</span>)</span>
@@ -730,13 +742,13 @@
       const API_URL = (window.APP_CONFIG && window.APP_CONFIG.API_URL) || '';
       const CODE_KEY = 'pub_accounts_app_code';
       const CACHE_KEY = 'pub_accounts_app_cache';
-      const CURRENCY_KEY = 'pub_accounts_app_currency';
+      const CURRENCY_KEY = 'pub_accounts_app_view_currency';
       let deferredInstallPrompt = null;
 
       let state = {
         transactions: [],
         publishersMeta: {},
-        currency: '$',
+        currency: '', // العملة المعروضة، والفارغ يعني كل العملات
         txType: 'from_them',
         editingId: null,
         editingTx: null,
@@ -888,10 +900,34 @@
         }).format(n);
       }
 
-      function formatMoney(num) {
-        const abs = formatNum(Math.abs(num));
-        return state.currency ? `${abs} ${state.currency}` : abs;
+      const CURRENCIES = ['$', 'ج.م', 'ر.س', '£'];
+      const curOf = (x) => x.currency || '$';
+      function parseCurrency(v) {
+        const s = normalizeText(v);
+        if (!s) return '$';
+        if (s === '£' || s === 'gbp' || s.includes('سترلين')) return '£';
+        if (s === '$' || s === 'usd' || s.includes('دولار')) return '$';
+        if (s === 'ر.س' || s === 'sar' || s.includes('ريال')) return 'ر.س';
+        if (s === 'ج.م' || s === 'egp' || s.includes('جنيه')) return 'ج.م';
+        return null;
       }
+      function formatMoney(num, cur) {
+        return `${formatNum(Math.abs(num))} ${cur || '$'}`;
+      }
+      /** مجموع منفصل لكل عملة، فلا تُجمع عملات مختلفة معًا. */
+      function sumByCurrency(pubs) {
+        const out = CURRENCIES.map((cur) => {
+          const l = pubs.filter((p) => p.count && curOf(p) === cur);
+          const from = l.reduce((s, p) => s + p.fromTotal, 0);
+          const to = l.reduce((s, p) => s + p.toTotal, 0);
+          return { cur, from, to, net: from - to, used: l.length > 0 };
+        }).filter((r) => r.used);
+        return out.length ? out : [{ cur: state.currency || '$', from: 0, to: 0, net: 0 }];
+      }
+      const moneyLines = (rows, field, colored) => rows.map((r) => {
+        const m = statusMeta(r.net);
+        return `<span class="cur-line ${colored ? m.textClass : ''}">${escapeHtml(formatMoney(r[field], r.cur))}${colored && rows.length > 1 ? ` <small>${m.label}</small>` : ''}</span>`;
+      }).join('');
 
       function pluralOps(n) {
         if (n === 0) return 'لا عمليات';
@@ -963,6 +999,7 @@
 
       function getDateFilteredTx() {
         return state.transactions.filter((tx) => {
+          if (state.currency && curOf(tx) !== state.currency) return false;
           if (state.filterFrom && (!tx.date || tx.date < state.filterFrom)) return false;
           if (state.filterTo && (!tx.date || tx.date > state.filterTo)) return false;
           return true;
@@ -971,12 +1008,15 @@
 
       function aggregateAllPublishers(txList, includeEmptyMeta = true) {
         const map = new Map();
-        const ensure = (name) => {
-          const key = normalizeText(name);
+        const ensure = (name, currency) => {
+          const nameKey = normalizeText(name);
+          const key = `${nameKey}|${currency}`;
           if (!map.has(key)) {
             const meta = findMetaForName(name);
             map.set(key, {
               key,
+              nameKey,
+              currency,
               name: name.trim(),
               booth: meta.booth || '',
               contact: meta.contact || '',
@@ -991,17 +1031,20 @@
           }
           return map.get(key);
         };
-        if (includeEmptyMeta && !state.filterFrom && !state.filterTo) {
-          for (const name of Object.keys(state.publishersMeta)) ensure(name);
-        }
         for (const tx of txList) {
-          const e = ensure(tx.publisher);
+          const e = ensure(tx.publisher, curOf(tx));
           const amt = Number(tx.amount) || 0;
           if (tx.type === 'from_them') e.fromTotal += amt;
           else e.toTotal += amt;
           e.count += 1;
           if (Number(tx.parcels) > 0) e.parcels += Number(tx.parcels);
           if (tx.date && tx.date > e.latestDate) e.latestDate = tx.date;
+        }
+        if (includeEmptyMeta && !state.currency && !state.filterFrom && !state.filterTo) {
+          const used = new Set(Array.from(map.values(), (e) => e.nameKey));
+          for (const name of Object.keys(state.publishersMeta)) {
+            if (!used.has(normalizeText(name))) ensure(name, '$');
+          }
         }
         return Array.from(map.values()).map((e) => ({ ...e, net: e.fromTotal - e.toTotal }));
       }
@@ -1016,7 +1059,8 @@
         const c = [...list];
         if (state.sortBy === 'name_asc') c.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
         else if (state.sortBy === 'latest') c.sort((a, b) => (b.latestDate || '').localeCompare(a.latestDate || ''));
-        else c.sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+        else c.sort((a, b) => (Math.abs(a.net) < 0.005) - (Math.abs(b.net) < 0.005)
+          || CURRENCIES.indexOf(a.currency) - CURRENCIES.indexOf(b.currency) || Math.abs(b.net) - Math.abs(a.net));
         return c;
       }
 
@@ -1028,7 +1072,7 @@
         });
         const run = new Map();
         const out = chrono.map((tx) => {
-          const k = normalizeText(tx.publisher);
+          const k = normalizeText(tx.publisher) + '|' + curOf(tx);
           const prev = run.get(k) || 0;
           const delta = tx.type === 'from_them' ? Number(tx.amount) : -Number(tx.amount);
           const next = prev + delta;
@@ -1050,23 +1094,21 @@
         const allPubsNoFilter = aggregateAllPublishers(state.transactions, true);
 
         // Datalist
-        el('publishersDatalist').innerHTML = [...allPubsNoFilter]
+        el('publishersDatalist').innerHTML = [...new Map(allPubsNoFilter.map((p) => [p.nameKey, p])).values()]
           .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
           .map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join('');
 
         // Global KPIs
-        const gFrom = dateTx.reduce((s, t) => s + (t.type === 'from_them' ? Number(t.amount) : 0), 0);
-        const gTo = dateTx.reduce((s, t) => s + (t.type === 'to_them' ? Number(t.amount) : 0), 0);
-        const gNet = gFrom - gTo;
-        const gMeta = statusMeta(gNet);
-        el('globalFromTotal').textContent = formatMoney(gFrom);
-        el('globalToTotal').textContent = formatMoney(gTo);
-        el('globalNetTotal').textContent = formatMoney(gNet);
-        el('globalNetTotal').className = `kpi-value tabular-nums ${gMeta.textClass}`;
-        el('globalNetLabel').textContent = Math.abs(gNet) < 0.005
-          ? 'الحساب العام متوازن'
+        const gRows = sumByCurrency(allPubs);
+        el('globalFromTotal').innerHTML = moneyLines(gRows, 'from');
+        el('globalToTotal').innerHTML = moneyLines(gRows, 'to');
+        el('globalNetTotal').innerHTML = moneyLines(gRows, 'net', true);
+        const gNet = gRows[0].net;
+        el('globalNetLabel').textContent = gRows.length > 1 ? 'صافي كل عملة على حدة'
+          : Math.abs(gNet) < 0.005 ? 'الحساب العام متوازن'
           : gNet > 0 ? 'صافي مستحق لنا عند دور النشر' : 'صافي مستحق علينا لدور النشر';
-        el('globalPublishersCount').textContent = `${allPubs.length} دار`;
+        const nameCount = (list) => new Set(list.map((p) => p.nameKey)).size;
+        el('globalPublishersCount').textContent = `${nameCount(allPubs)} دار`;
 
         // Filter publishers by search & status
         const q = normalizeText(state.searchQuery);
@@ -1076,14 +1118,17 @@
         }
         matchedPubs = sortPublishers(matchedPubs);
         const matchedKeys = new Set(matchedPubs.map((p) => p.key));
-        const matchedTx = dateTx.filter((t) => matchedKeys.has(normalizeText(t.publisher)));
+        const matchedTx = dateTx.filter((t) => matchedKeys.has(`${normalizeText(t.publisher)}|${curOf(t)}`));
 
         // Quick Chips
-        const chipsList = [...allPubs].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+        const chipsList = [...new Map(allPubs.map((p) => [p.nameKey, p])).values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
         let chipsHtml = `<button type="button" data-chip="" class="chip ${!q ? 'active' : ''}">الكل (${chipsList.length})</button>`;
         chipsHtml += chipsList.map((p) => {
-          const isAct = q && q === p.key;
-          const dc = Math.abs(p.net) < 0.005 ? 'var(--muted-foreground)' : p.net > 0 ? 'var(--success)' : 'var(--error)';
+          const isAct = q && q === p.nameKey;
+          const nets = allPubs.filter((x) => x.nameKey === p.nameKey).map((x) => x.net);
+          const mixed = nets.some((n) => n > 0.005) && nets.some((n) => n < -0.005);
+          const top = nets.find((n) => Math.abs(n) >= 0.005) || 0;
+          const dc = mixed || Math.abs(top) < 0.005 ? 'var(--muted-foreground)' : top > 0 ? 'var(--success)' : 'var(--error)';
           return `<button type="button" data-chip="${escapeHtml(p.name)}" class="chip ${isAct ? 'active' : ''}">
             <span class="chip-dot" style="background:${dc};"></span>${escapeHtml(p.name)}
           </button>`;
@@ -1093,13 +1138,19 @@
         // Focused Publisher Card
         const card = el('publisherResultCard');
         if (q && matchedPubs.length > 0) {
-          const exact = matchedPubs.find((p) => p.key === q);
-          const target = exact || (matchedPubs.length === 1 ? matchedPubs[0] : null);
+          const exact = matchedPubs.find((p) => p.nameKey === q);
+          const target = exact || (nameCount(matchedPubs) === 1 ? matchedPubs[0] : null);
+          const shown = target ? matchedPubs.filter((p) => p.nameKey === target.nameKey) : matchedPubs;
+          const rows = sumByCurrency(shown);
+          const multi = rows.length > 1;
+          const m = statusMeta(rows[0].net);
+          const latest = shown.reduce((d, p) => (p.latestDate > d ? p.latestDate : d), '');
+          const parcels = shown.reduce((n, p) => n + p.parcels, 0);
+          const count = shown.reduce((n, p) => n + p.count, 0);
           if (target) {
-            const m = statusMeta(target.net);
             el('resPublisherName').textContent = target.name;
-            el('resStatusBadge').textContent = m.label;
-            el('resStatusBadge').className = `badge ${m.badgeClass}`;
+            el('resStatusBadge').textContent = multi ? `${rows.length} عملات` : m.label;
+            el('resStatusBadge').className = `badge ${multi ? 'badge-neutral' : m.badgeClass}`;
             const boothEl = el('resBoothBadge');
             if (target.booth) {
               boothEl.textContent = `جناح ${target.booth}`;
@@ -1109,7 +1160,7 @@
             const metaParts = [];
             if (target.contact) metaParts.push(`<span class="meta-item">👤 ${escapeHtml(target.contact)}</span>`);
             if (target.phone) metaParts.push(`<a class="meta-item tabular-nums" href="tel:${escapeHtml(target.phone)}">📞 ${escapeHtml(target.phone)}</a>`);
-            if (target.latestDate) metaParts.push(`<span class="meta-item tabular-nums">📅 آخر عملية: ${target.latestDate}</span>`);
+            if (latest) metaParts.push(`<span class="meta-item tabular-nums">📅 آخر عملية: ${latest}</span>`);
             el('resMetaStrip').innerHTML = metaParts.join('');
 
             const noteBox = el('resSheetNote');
@@ -1118,53 +1169,37 @@
               noteBox.classList.remove('hidden');
             } else noteBox.classList.add('hidden');
 
-            el('resNetBox').className = `net-box ${m.boxClass}`;
-            el('resNetCaption').textContent = m.caption;
-            el('resNetAmount').textContent = formatMoney(target.net);
-            el('resFromTotal').textContent = formatMoney(target.fromTotal);
-            el('resToTotal').textContent = formatMoney(target.toTotal);
-            el('resCounts').textContent = target.parcels > 0 ? `${target.parcels} / ${target.count}` : `${target.count}`;
+            el('resCounts').textContent = parcels > 0 ? `${parcels} / ${count}` : `${count}`;
             el('quickAddForPublisherBtn').dataset.pub = target.name;
             el('quickAddForPublisherBtn').classList.remove('hidden');
 
-            const sum = target.fromTotal + target.toTotal;
-            const fp = sum > 0 ? Math.round((target.fromTotal / sum) * 100) : 50;
-            el('resFromPct').textContent = `${fp}%`;
-            el('resToPct').textContent = `${sum > 0 ? 100 - fp : 50}%`;
-            el('resFromBar').style.width = `${fp}%`;
-            el('resToBar').style.width = `${sum > 0 ? 100 - fp : 50}%`;
           } else {
-            const mf = matchedPubs.reduce((s, p) => s + p.fromTotal, 0);
-            const mt = matchedPubs.reduce((s, p) => s + p.toTotal, 0);
-            const mn = mf - mt;
-            const m = statusMeta(mn);
             el('resPublisherName').textContent = `نتائج البحث: "${state.searchQuery.trim()}"`;
-            el('resStatusBadge').textContent = `${matchedPubs.length} دور`;
+            el('resStatusBadge').textContent = `${nameCount(matchedPubs)} دور`;
             el('resStatusBadge').className = 'badge tint-primary';
             el('resBoothBadge').classList.add('hidden');
-            el('resMetaStrip').innerHTML = `<span class="meta-item">${m.detail}</span>`;
+            el('resMetaStrip').innerHTML = `<span class="meta-item">${multi ? 'الأرصدة منفصلة لكل عملة' : m.detail}</span>`;
             el('resSheetNote').classList.add('hidden');
-            el('resNetBox').className = `net-box ${m.boxClass}`;
-            el('resNetCaption').textContent = `الإجمالي المجمّع — ${m.caption}`;
-            el('resNetAmount').textContent = formatMoney(mn);
-            el('resFromTotal').textContent = formatMoney(mf);
-            el('resToTotal').textContent = formatMoney(mt);
             el('resCounts').textContent = String(matchedTx.length);
             el('quickAddForPublisherBtn').classList.add('hidden');
-            const sum = mf + mt;
-            const fp = sum > 0 ? Math.round((mf / sum) * 100) : 50;
-            el('resFromPct').textContent = `${fp}%`;
-            el('resToPct').textContent = `${sum > 0 ? 100 - fp : 50}%`;
-            el('resFromBar').style.width = `${fp}%`;
-            el('resToBar').style.width = `${sum > 0 ? 100 - fp : 50}%`;
           }
+          el('resNetBox').className = `net-box ${multi ? 'tint-primary' : m.boxClass}`;
+          el('resNetCaption').textContent = (target ? '' : 'الإجمالي المجمّع — ') + (multi ? 'الصافي حسب العملة' : m.caption);
+          el('resNetAmount').innerHTML = moneyLines(rows, 'net', true);
+          el('resFromTotal').innerHTML = moneyLines(rows, 'from');
+          el('resToTotal').innerHTML = moneyLines(rows, 'to');
+          el('resRatio').classList.toggle('hidden', multi);
+          const sum = rows[0].from + rows[0].to;
+          const fp = sum > 0 ? Math.round((rows[0].from / sum) * 100) : 50;
+          el('resFromPct').textContent = el('resFromBar').style.width = `${fp}%`;
+          el('resToPct').textContent = el('resToBar').style.width = `${100 - fp}%`;
           card.classList.remove('hidden');
         } else {
           card.classList.add('hidden');
         }
 
         // Tabs
-        el('tabPubCount').textContent = String(matchedPubs.length);
+        el('tabPubCount').textContent = String(nameCount(matchedPubs));
         el('tabTxCount').textContent = String(matchedTx.length);
         const isPub = state.activeTab === 'publishers';
         el('tabPublishersBtn').className = `tab-btn ${isPub ? 'active' : ''}`;
@@ -1181,9 +1216,9 @@
               <div class="text-muted" style="font-size:12px;">${p.contact ? escapeHtml(p.contact) + ' · ' : ''}${pluralOps(p.count)}</div>
             </td>
             <td class="text-muted">${escapeHtml(p.booth || '—')}</td>
-            <td class="tabular-nums text-success" style="font-weight:700;">${p.fromTotal ? formatMoney(p.fromTotal) : '—'}</td>
-            <td class="tabular-nums text-error" style="font-weight:700;">${p.toTotal ? formatMoney(p.toTotal) : '—'}</td>
-            <td class="tabular-nums ${m.textClass}" style="font-weight:800;">${formatMoney(p.net)}</td>
+            <td class="tabular-nums text-success" style="font-weight:700;">${p.fromTotal ? formatMoney(p.fromTotal, p.currency) : '—'}</td>
+            <td class="tabular-nums text-error" style="font-weight:700;">${p.toTotal ? formatMoney(p.toTotal, p.currency) : '—'}</td>
+            <td class="tabular-nums ${m.textClass}" style="font-weight:800;">${formatMoney(p.net, p.currency)}</td>
             <td><span class="badge ${m.badgeClass}">${m.label}</span></td>
             <td class="tabular-nums text-muted" style="font-size:12px;">${p.latestDate || '—'}</td>
           </tr>`;
@@ -1201,11 +1236,11 @@
             </div>
             <div class="m-mid">
               <span class="text-muted" style="font-size:12px;">صافي المديونية</span>
-              <span class="tabular-nums ${m.textClass}" style="font-size:16px;font-weight:800;">${formatMoney(p.net)}</span>
+              <span class="tabular-nums ${m.textClass}" style="font-size:16px;font-weight:800;">${formatMoney(p.net, p.currency)}</span>
             </div>
             <div class="m-foot">
-              <span>عليه: <strong class="text-success tabular-nums">${formatMoney(p.fromTotal)}</strong></span>
-              <span>له: <strong class="text-error tabular-nums">${formatMoney(p.toTotal)}</strong></span>
+              <span>عليه: <strong class="text-success tabular-nums">${formatMoney(p.fromTotal, p.currency)}</strong></span>
+              <span>له: <strong class="text-error tabular-nums">${formatMoney(p.toTotal, p.currency)}</strong></span>
               ${p.phone ? `<a href="tel:${escapeHtml(p.phone)}" onclick="event.stopPropagation();">📞 ${escapeHtml(p.phone)}</a>` : ''}
             </div>
           </div>`;
@@ -1221,9 +1256,9 @@
             <td class="tabular-nums text-muted" style="font-size:12px;white-space:nowrap;">${tx.date || '—'}</td>
             <td><button type="button" class="link-btn" style="color:var(--foreground);font-size:13px;" data-select-pub="${escapeHtml(tx.publisher)}">${escapeHtml(tx.publisher)}</button></td>
             <td class="text-muted" style="font-size:12px;max-width:260px;">${escapeHtml(tx.note || (tx.parcels ? tx.parcels + ' طرد' : '—'))}</td>
-            <td class="tabular-nums text-success" style="font-weight:700;white-space:nowrap;">${isFrom ? formatMoney(tx.amount) : '—'}</td>
-            <td class="tabular-nums text-error" style="font-weight:700;white-space:nowrap;">${!isFrom ? formatMoney(tx.amount) : '—'}</td>
-            <td class="tabular-nums" style="font-size:12px;white-space:nowrap;"><strong class="${rm.textClass}">${formatMoney(tx.runningBalance)}</strong> <span class="text-muted">(${rm.label})</span></td>
+            <td class="tabular-nums text-success" style="font-weight:700;white-space:nowrap;">${isFrom ? formatMoney(tx.amount, tx.currency) : '—'}</td>
+            <td class="tabular-nums text-error" style="font-weight:700;white-space:nowrap;">${!isFrom ? formatMoney(tx.amount, tx.currency) : '—'}</td>
+            <td class="tabular-nums" style="font-size:12px;white-space:nowrap;"><strong class="${rm.textClass}">${formatMoney(tx.runningBalance, tx.currency)}</strong> <span class="text-muted">(${rm.label})</span></td>
             <td class="no-print" style="text-align:center;white-space:nowrap;">
               ${delAsk
                 ? `<button type="button" data-confirm-del="${escapeHtml(tx.id)}" data-write class="btn btn-danger-solid" style="padding:2px 8px;">حذف</button>
@@ -1244,13 +1279,13 @@
                 <button type="button" class="m-name" data-select-pub="${escapeHtml(tx.publisher)}">${escapeHtml(tx.publisher)}</button>
                 <div class="text-muted tabular-nums" style="font-size:12px;">${tx.date || 'بدون تاريخ'}${tx.parcels ? ' · ' + tx.parcels + ' طرد' : ''}</div>
               </div>
-              <span class="tabular-nums ${isFrom ? 'text-success' : 'text-error'}" style="font-weight:800;font-size:15px;white-space:nowrap;">${isFrom ? '+' : '−'} ${formatMoney(tx.amount)}</span>
+              <span class="tabular-nums ${isFrom ? 'text-success' : 'text-error'}" style="font-weight:800;font-size:15px;white-space:nowrap;">${isFrom ? '+' : '−'} ${formatMoney(tx.amount, tx.currency)}</span>
             </div>
             ${tx.note ? `<div class="text-muted" style="font-size:12px;">${escapeHtml(tx.note)}</div>` : ''}
             <div class="m-foot">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="badge ${isFrom ? 'tint-success' : 'tint-error'}">${isFrom ? 'عليه (لنا)' : 'له (علينا)'}</span>
-                <span class="tabular-nums">الرصيد: <strong class="${rm.textClass}">${formatMoney(tx.runningBalance)}</strong></span>
+                <span class="tabular-nums">الرصيد: <strong class="${rm.textClass}">${formatMoney(tx.runningBalance, tx.currency)}</strong></span>
               </div>
               <div class="no-print" style="display:flex;gap:8px;">
                 ${delAsk
@@ -1276,6 +1311,7 @@
       function resetForm() {
         el('txForm').reset();
         el('dateInput').value = todayISO();
+        el('txCurrencyInput').value = state.currency || '$';
         setTxType('from_them');
         state.editingId = null;
         state.editingTx = null;
@@ -1294,6 +1330,7 @@
         const meta = findMetaForName(tx.publisher);
         el('publisherInput').value = tx.publisher;
         el('amountInput').value = tx.amount;
+        el('txCurrencyInput').value = curOf(tx);
         el('dateInput').value = tx.date || '';
         el('parcelsInput').value = tx.parcels || '';
         el('boothInput').value = meta.booth || '';
@@ -1321,14 +1358,14 @@
       }
       function exportCsv(txList, filename) {
         const ledger = computeLedgerWithRunningBalance(txList).reverse();
-        const rows = [['التاريخ', 'دار النشر', 'الجناح', 'عليه (لنا)', 'له (علينا)', 'الرصيد التراكمي', 'الطرود', 'البيان']];
+        const rows = [['التاريخ', 'دار النشر', 'الجناح', 'عليه (لنا)', 'له (علينا)', 'الرصيد التراكمي', 'الطرود', 'البيان', 'العملة']];
         for (const tx of ledger) {
           const m = findMetaForName(tx.publisher);
           rows.push([
             tx.date || '', tx.publisher, m.booth || '',
             tx.type === 'from_them' ? tx.amount : 0,
             tx.type === 'to_them' ? tx.amount : 0,
-            tx.runningBalance, tx.parcels || '', tx.note || ''
+            tx.runningBalance, tx.parcels || '', tx.note || '', curOf(tx)
           ]);
         }
         downloadCsv(filename, rows);
@@ -1358,7 +1395,8 @@
           const lines = text.split(/\r?\n/).filter((l) => l.trim());
           if (lines.length < 2) { showNotice('الملف لا يحتوي على بيانات صالحة.', 'error'); return; }
           const headers = parseCsvLine(lines[0]).map(normalizeText);
-          const findCol = (kws) => headers.findIndex((h) => kws.some((k) => h.includes(normalizeText(k))));
+          const cCur = headers.findIndex((h) => h.includes('عمله') || h.includes('currency'));
+          const findCol = (kws) => headers.findIndex((h, i) => i !== cCur && kws.some((k) => h.includes(normalizeText(k))));
           const cPub = findCol(['دار', 'الدار', 'اسم', 'publisher']);
           const cDate = findCol(['تاريخ', 'date']);
           const cFrom = findCol(['عليه', 'منهم', 'لنا', 'مدين', 'from']);
@@ -1382,10 +1420,12 @@
             const noteDate = dRaw && !date ? ` | التاريخ في الملف: ${dRaw}` : '';
             const note = cNote !== -1 ? (cols[cNote] || '').trim() : '';
             const parcels = cParcels !== -1 ? parseInt(cols[cParcels], 10) || null : null;
+            const currency = parseCurrency(cCur !== -1 ? cols[cCur] : '');
+            if (!currency) { showNotice(`عملة غير معروفة في السطر ${i + 1}: ${cols[cCur]}. لم يُستورد الملف.`, 'error'); return; }
             const pushTx = (type, v) => {
               const n = parseFloat(String(v).replace(/[^\d.-]/g, ''));
               if (!isFinite(n) || n <= 0) return;
-              items.push({ id: `imp_${type === 'from_them' ? 'f' : 't'}_${rowId}`, publisher: pub, type, amount: n, date, parcels, note: (note + noteDate).trim() });
+              items.push({ id: `imp_${type === 'from_them' ? 'f' : 't'}_${rowId}`, publisher: pub, type, amount: n, currency, date, parcels, note: (note + noteDate).trim() });
             };
             if (cFrom !== -1 && cTo !== -1) {
               pushTx('from_them', cols[cFrom]);
@@ -1410,12 +1450,13 @@
       el('cancelEditBtn').addEventListener('click', resetForm);
       el('noticeClose').addEventListener('click', hideNotice);
       el('toggleToolsBtn').addEventListener('click', () => el('headerTools').classList.toggle('open'));
-      el('currencySelect').addEventListener('change', (e) => { state.currency = e.target.value; safeSet(CURRENCY_KEY, state.currency); render(); });
+      el('currencySelect').addEventListener('change', (e) => { state.currency = e.target.value; safeSet(CURRENCY_KEY, state.currency); if (!state.editingId) el('txCurrencyInput').value = state.currency || '$'; render(); });
 
       el('txForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const pubRaw = el('publisherInput').value.trim();
         const amt = parseFloat(el('amountInput').value);
+        const currency = el('txCurrencyInput').value;
         const date = el('dateInput').value || (state.editingId ? '' : todayISO());
         const parcels = parseInt(el('parcelsInput').value, 10) || null;
         const booth = el('boothInput').value.trim();
@@ -1428,13 +1469,13 @@
 
         const old = state.editingTx;
         if (!old && !state.draftId) state.draftId = newId();
-        const tx = { id: old ? old.id : state.draftId, publisher: pubRaw, type: state.txType, amount: amt, date, parcels, note, payDate: old ? old.payDate : '' };
+        const tx = { id: old ? old.id : state.draftId, publisher: pubRaw, type: state.txType, amount: amt, currency, date, parcels, note, payDate: old ? old.payDate : '' };
         const res = await run('save', { tx, rev: old ? old.rev : '', booth });
         if (!res) return;
         const saved = res.transactions.find((t) => t.id === tx.id) || tx;
         resetForm();
         showNotice(old ? `تم تحديث العملية لحساب "${saved.publisher}".`
-          : `تم تسجيل ${formatMoney(amt)} (${tx.type === 'from_them' ? 'عليه / لنا' : 'له / علينا'}) لـ "${saved.publisher}".`, 'success');
+          : `تم تسجيل ${formatMoney(amt, currency)} (${tx.type === 'from_them' ? 'عليه / لنا' : 'له / علينا'}) لـ "${saved.publisher}".`, 'success');
       });
 
       el('searchInput').addEventListener('input', (e) => { state.searchQuery = e.target.value; render(); });
