@@ -1,4 +1,6 @@
-/** حسابات دور النشر: خادم البيانات. يُلصق في Extensions > Apps Script داخل شيت جوجل. */
+/** حسابات دور النشر: خادم البيانات. يُلصق في Extensions > Apps Script داخل شيت جوجل.
+ * @OnlyCurrentDoc الإذن لهذا الشيت وحده.
+ */
 var SEED = null; /*SEED*/
 
 var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات';
@@ -21,7 +23,6 @@ function onOpen() {
 
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  PropertiesService.getScriptProperties().setProperty('SS_ID', ss.getId());
   Object.keys(HEAD).forEach(function (name) {
     var old = ss.getSheetByName(name);
     if (old) { // يضيف الأعمدة الجديدة إلى شيت جُهّز من قبل
@@ -36,15 +37,25 @@ function setup() {
     sh.setRightToLeft(true);
   });
   var added = 0;
-  if (SEED && sheet_(T_TX).getLastRow() < 2 && sheet_(T_PUB).getLastRow() < 2) {
-    append_(T_PUB, Object.keys(SEED.publishersMeta).map(function (n) {
-      var m = SEED.publishersMeta[n];
+  var empty = sheet_(T_TX).getLastRow() < 2 && sheet_(T_PUB).getLastRow() < 2;
+  var seed = empty ? SEED || seedFromFile_() : null;
+  if (seed) {
+    append_(T_PUB, Object.keys(seed.publishersMeta).map(function (n) {
+      var m = seed.publishersMeta[n];
       return [n, m.booth || '', m.contact || '', m.phone || '', m.sheetNote || ''];
     }));
-    append_(T_TX, SEED.transactions.map(txRow_));
-    added = SEED.transactions.length;
+    append_(T_TX, seed.transactions.map(txRow_));
+    added = seed.transactions.length;
   }
   SpreadsheetApp.getUi().alert('تم تجهيز الشيت.' + (added ? ' نُقلت ' + added + ' عملية.' : '') + '\nالخطوة التالية: إضافة مستخدم.');
+}
+
+/** بيانات البداية من ملف HTML خاص اسمه seed داخل المشروع، ويُحذف بعد التجهيز. */
+function seedFromFile_() {
+  var raw;
+  try { raw = HtmlService.createTemplateFromFile('seed').getRawContent(); } catch (e) { return null; }
+  var m = /const SEED_DATA = (\{.*\});/.exec(raw);
+  return m ? JSON.parse(m[1]) : null;
 }
 
 function addUser() {
@@ -239,10 +250,7 @@ function norm_(s) {
 function txRow_(t) {
   return [t.id, t.date || '', t.publisher, t.type === 'from_them' ? FROM : TO, t.amount, t.parcels || '', t.note || '', t.payDate || '', CUR[t.currency || '$']];
 }
-function ss_() {
-  var id = PropertiesService.getScriptProperties().getProperty('SS_ID');
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
-}
+function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name) { return ss_().getSheetByName(name) || fail_('not_ready'); }
 function rows_(name) {
   var sh = sheet_(name), n = sh.getLastRow() - 1;
