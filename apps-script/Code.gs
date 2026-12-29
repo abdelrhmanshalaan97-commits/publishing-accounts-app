@@ -38,7 +38,7 @@ function setup() {
   });
   var added = 0;
   var empty = sheet_(T_TX).getLastRow() < 2 && sheet_(T_PUB).getLastRow() < 2;
-  var seed = empty ? SEED || seedFromFile_() : null;
+  var seed = empty ? SEED || seedFromCell_() : null;
   if (seed) {
     append_(T_PUB, Object.keys(seed.publishersMeta).map(function (n) {
       var m = seed.publishersMeta[n];
@@ -46,15 +46,14 @@ function setup() {
     }));
     append_(T_TX, seed.transactions.map(txRow_));
     added = seed.transactions.length;
+    if (!SEED) ss.getSheets()[0].getRange(1, 1, 3, 1).clearContent();
   }
   SpreadsheetApp.getUi().alert('تم تجهيز الشيت.' + (added ? ' نُقلت ' + added + ' عملية.' : '') + '\nالخطوة التالية: إضافة مستخدم.');
 }
 
-/** بيانات البداية من ملف HTML خاص اسمه seed داخل المشروع، ويُحذف بعد التجهيز. */
-function seedFromFile_() {
-  var raw;
-  try { raw = HtmlService.createTemplateFromFile('seed').getRawContent(); } catch (e) { return null; }
-  var m = /const SEED_DATA = (\{.*\});/.exec(raw);
+/** بيانات البداية من الخلية A1 في أول تبويب، وتُمسح بعد نقلها. */
+function seedFromCell_() {
+  var m = /const SEED_DATA = (\{.*\});/.exec(ss_().getSheets()[0].getRange(1, 1).getValue());
   return m ? JSON.parse(m[1]) : null;
 }
 
