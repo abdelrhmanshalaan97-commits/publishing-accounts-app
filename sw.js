@@ -1,5 +1,5 @@
 const PREFIX = 'pub-accounts-app-';
-const CACHE_NAME = PREFIX + 'v5';
+const CACHE_NAME = PREFIX + 'v6';
 const ASSETS = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

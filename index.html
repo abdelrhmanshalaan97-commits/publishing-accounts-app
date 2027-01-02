@@ -342,6 +342,18 @@
     .m-mid { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
     .m-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); padding-top: 6px; border-top: 1px dashed var(--card-border); }
     .link-btn { background: none; border: none; padding: 0; cursor: pointer; font-weight: 700; font-size: 12px; }
+    .ship > summary { cursor: pointer; list-style: none; padding: 13px 14px; border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .ship > summary::-webkit-details-marker { display: none; }
+    .ship > summary::after { content: '▾'; color: var(--muted-foreground); }
+    .ship[open] > summary::after { content: '▴'; }
+    .ship > summary > div { flex: 1; min-width: 0; }
+    .ship-name { font-weight: 800; font-size: 14px; }
+    .ship-sub { font-size: 12px; color: var(--muted-foreground); line-height: 1.7; }
+    .ship-body { padding: 10px 14px 14px; border-bottom: 1px solid var(--card-border); background: var(--content); }
+    .carton { font-size: 12px; font-weight: 800; color: var(--primary); margin: 10px 0 2px; }
+    .book { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--card-border); font-size: 13px; }
+    .book b { white-space: nowrap; }
+    .books-head { padding: 12px 14px; border-bottom: 1px solid var(--card-border); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
     /* Notices & Install Guide */
     .notice {
       border: 1px solid; border-radius: 12px; padding: 10px 14px;
@@ -569,7 +581,7 @@
           <div class="search-row">
             <div class="search-wrap">
               <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>
-              <input id="searchInput" type="search" class="input" placeholder="ابحث باسم الدار أو الجناح أو الشخص أو التليفون..." autocomplete="off" />
+              <input id="searchInput" type="search" class="input" placeholder="ابحث باسم الدار أو الكتاب أو الجناح أو التليفون..." autocomplete="off" />
               <button id="clearSearchBtn" type="button" class="clear-search hidden" aria-label="مسح البحث">✕</button>
             </div>
             <button id="toggleDateFilterBtn" type="button" class="btn" style="padding:10px 12px;">تصفية بالتاريخ</button>
@@ -643,8 +655,9 @@
             <div class="tabs">
               <button id="tabPublishersBtn" type="button" class="tab-btn active">دور النشر (<span id="tabPubCount" class="tabular-nums">0</span>)</button>
               <button id="tabLedgerBtn" type="button" class="tab-btn">العمليات التفصيلية (<span id="tabTxCount" class="tabular-nums">0</span>)</button>
+              <button id="tabBooksBtn" type="button" class="tab-btn hidden">كتب الحاويات<span id="tabBooksCount" class="tabular-nums"></span></button>
             </div>
-            <div style="display:flex;gap:6px;align-items:center;">
+            <div id="listFilters" style="display:flex;gap:6px;align-items:center;">
               <select id="filterStatusSelect" aria-label="تصفية حسب الحالة" class="input input-sm">
                 <option value="all">كل الحالات</option>
                 <option value="owe_us">عليه (لنا عندهم)</option>
@@ -699,6 +712,15 @@
               </table>
             </div>
             <div id="ledgerMobileList" class="mobile-list"></div>
+          </div>
+
+          <!-- Container Books View -->
+          <div id="booksView" class="hidden">
+            <div class="books-head">
+              <span id="booksSummary" role="status"></span>
+              <select id="containerSelect" aria-label="الحاوية" class="input input-sm hidden no-print"></select>
+            </div>
+            <div id="booksList"></div>
           </div>
 
           <div id="emptyState" class="empty hidden">
@@ -756,6 +778,7 @@
       const API_URL = (window.APP_CONFIG && window.APP_CONFIG.API_URL) || '';
       const CODE_KEY = 'pub_accounts_app_code';
       const CACHE_KEY = 'pub_accounts_app_cache';
+      const BOOKS_KEY = 'pub_accounts_app_books';
       const CURRENCY_KEY = 'pub_accounts_app_view_currency';
       let deferredInstallPrompt = null;
 
@@ -775,6 +798,9 @@
         filterTo: '',
         filterStatus: 'all',
         sortBy: 'debt_desc',
+        shipments: null, // محتويات الحاويات، وnull قبل أول تحميل
+        booksError: '',
+        container: '',
         pendingDeleteId: null,
         pendingConfirmAction: null,
       };
@@ -818,6 +844,8 @@
         state.publishersMeta = snap.publishersMeta;
         state.user = snap.user;
         state.files = !!snap.files;
+        state.hasBooks = !!snap.books;
+        if (!state.hasBooks && state.activeTab === 'books') state.activeTab = 'publishers';
         el('fileField').classList.toggle('hidden', !state.files);
         const viewer = snap.user.role !== 'محرر';
         document.body.classList.toggle('viewer', viewer);
@@ -847,7 +875,8 @@
       function logout(msg) {
         accessCode = '';
         closeFile();
-        safeDel(CODE_KEY); safeDel(CACHE_KEY);
+        safeDel(CODE_KEY); safeDel(CACHE_KEY); safeDel(BOOKS_KEY);
+        state.shipments = null; state.booksError = ''; state.container = ''; booksAt = 0; state.activeTab = 'publishers';
         state.transactions = []; state.publishersMeta = {}; state.user = null;
         resetForm(); render(); showLogin(msg);
       }
@@ -879,6 +908,76 @@
           if (!quiet) showNotice(action === 'list' && e.message === 'network' ? 'تعذّر الاتصال. تعرض آخر نسخة محفوظة على جهازك.' : ERRORS[e.message], 'error');
           return null;
         } finally { setBusy(false); }
+      }
+      let booksAt = 0, booksLoading = false;
+      /** يحمّل كتب الحاويات عند فتح تبويبها، ويحتفظ بنسخة للعرض دون إنترنت. */
+      async function loadBooks(force) {
+        if (!state.hasBooks || booksLoading || (!force && Date.now() - booksAt < 300000)) return;
+        const usedCode = accessCode;
+        if (!state.shipments) {
+          try { const c = JSON.parse(safeGet(BOOKS_KEY)); if (Array.isArray(c)) { state.shipments = c; render(); } } catch {}
+        }
+        booksLoading = true;
+        try {
+          const res = await api('books');
+          if (usedCode !== accessCode) return;
+          state.shipments = res.shipments;
+          state.booksError = '';
+          booksAt = Date.now();
+          safeSet(BOOKS_KEY, JSON.stringify(res.shipments));
+        } catch (e) {
+          if (usedCode !== accessCode) return;
+          if (e.message === 'unauthorized') { logout(ERRORS.unauthorized); return; }
+          state.booksError = state.shipments ? 'غير متصل: تعرض آخر نسخة محفوظة.' : 'تعذّر تحميل الكتب. اضغط «تحديث» عند عودة الإنترنت.';
+        } finally { booksLoading = false; }
+        render();
+      }
+      const openShips = new Set();
+      const shipKey = (s) => s.container + '|' + s.no;
+      function renderBooks(q) {
+        const all = state.shipments || [];
+        const names = [...new Set(all.map((s) => s.container))];
+        if (state.container && !names.includes(state.container)) state.container = '';
+        el('containerSelect').classList.toggle('hidden', names.length < 2);
+        el('containerSelect').innerHTML = '<option value="">كل الحاويات</option>'
+          + names.map((n) => `<option ${n === state.container ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+        const shown = [];
+        for (const s of all) {
+          if (state.container && s.container !== state.container) continue;
+          // البحث باسم الدار يعرض كل كتبها، والبحث باسم كتاب يعرض الكتب المطابقة وحدها
+          const byPub = !q || normalizeText([s.publisher, s.contact, s.phone].join(' ')).includes(q);
+          const books = byPub ? s.books : s.books.filter((b) => normalizeText(b[1] + ' ' + b[2]).includes(q));
+          if (byPub || books.length) shown.push({ s, books, byPub });
+        }
+        const copies = (list) => list.reduce((n, b) => n + b[3], 0);
+        const rows = shown.reduce((n, x) => n + x.books.length, 0);
+        const partial = shown.some((x) => !x.byPub);
+        el('tabBooksCount').textContent = state.shipments ? ` (${shown.length})` : '';
+        el('booksSummary').textContent = (state.shipments
+          ? `${partial ? '' : formatNum(shown.reduce((n, x) => n + x.s.parcels, 0)) + ' طرد · '}${formatNum(copies(shown.flatMap((x) => x.books)))} نسخة`
+          : state.booksError ? '' : 'جارٍ تحميل الكتب…') + (state.booksError ? ' ' + state.booksError : '');
+        el('booksList').innerHTML = shown.map(({ s, books, byPub }) => {
+          const open = openShips.has(shipKey(s)) || (q && rows <= 60);
+          let carton = null;
+          const body = books.map((b) => {
+            const head = b[0] !== carton && b[0] ? `<div class="carton">كرتونة <bdi>${escapeHtml(b[0])}</bdi></div>` : '';
+            carton = b[0];
+            return `${head}<div class="book"><div>${escapeHtml(b[1])}${b[2] ? `<div class="ship-sub"><bdi>${escapeHtml(b[2])}</bdi></div>` : ''}</div><b class="tabular-nums">${formatNum(b[3])}</b></div>`;
+          }).join('');
+          const info = [s.date && `استلام <bdi>${escapeHtml(s.date)}</bdi>`, s.contact && escapeHtml(s.contact), s.note && escapeHtml(s.note)].filter(Boolean).join(' · ');
+          return `<details class="ship" data-ship="${escapeHtml(shipKey(s))}" ${open ? 'open' : ''}>
+            <summary><div>
+              <div class="ship-name">${escapeHtml(s.publisher)}</div>
+              <div class="ship-sub tabular-nums">${byPub ? `${formatNum(s.parcels)} طرد · ` : ''}${books.length ? formatNum(copies(books)) + ' نسخة' : 'بدون تفاصيل كتب'}${names.length > 1 ? ' · ' + escapeHtml(s.container) : ''}</div>
+              ${info ? `<div class="ship-sub">${info}</div>` : ''}
+            </div></summary>
+            <div class="ship-body">
+              ${s.phone ? `<a href="tel:${escapeHtml(s.phone)}" class="ship-sub">📞 <bdi>${escapeHtml(s.phone)}</bdi></a>` : ''}
+              ${body || '<div class="ship-sub">لا يوجد جدول كتب لهذا الطرد في الكشف.</div>'}
+            </div>
+          </details>`;
+        }).join('');
+        return shown.length > 0 || !state.shipments;
       }
       const newId = () => 'tx_' + crypto.randomUUID();
       const MAX_FILE = 5 * 1024 * 1024;
@@ -1274,10 +1373,15 @@
         el('tabPubCount').textContent = String(nameCount(matchedPubs));
         el('tabTxCount').textContent = String(matchedTx.length);
         const isPub = state.activeTab === 'publishers';
+        const isBooks = state.activeTab === 'books';
         el('tabPublishersBtn').className = `tab-btn ${isPub ? 'active' : ''}`;
-        el('tabLedgerBtn').className = `tab-btn ${!isPub ? 'active' : ''}`;
+        el('tabLedgerBtn').className = `tab-btn ${!isPub && !isBooks ? 'active' : ''}`;
+        el('tabBooksBtn').className = `tab-btn ${isBooks ? 'active' : ''} ${state.hasBooks ? '' : 'hidden'}`;
+        el('booksView').classList.toggle('hidden', !isBooks);
+        el('listFilters').style.display = isBooks ? 'none' : 'flex';
+        const hasBookRows = renderBooks(q);
         el('publishersView').classList.toggle('hidden', !isPub);
-        el('ledgerView').classList.toggle('hidden', isPub);
+        el('ledgerView').classList.toggle('hidden', isPub || isBooks);
 
         // Publishers Table & Mobile Cards
         el('publishersTableBody').innerHTML = matchedPubs.map((p) => {
@@ -1372,7 +1476,7 @@
           </div>`;
         }).join('');
 
-        const hasRows = isPub ? matchedPubs.length > 0 : ledgerRows.length > 0;
+        const hasRows = isBooks ? hasBookRows : isPub ? matchedPubs.length > 0 : ledgerRows.length > 0;
         el('emptyState').classList.toggle('hidden', hasRows);
       }
 
@@ -1575,6 +1679,12 @@
       el('sortSelect').addEventListener('change', (e) => { state.sortBy = e.target.value; render(); });
       el('tabPublishersBtn').addEventListener('click', () => { state.activeTab = 'publishers'; render(); });
       el('tabLedgerBtn').addEventListener('click', () => { state.activeTab = 'ledger'; render(); });
+      el('tabBooksBtn').addEventListener('click', () => { state.activeTab = 'books'; render(); loadBooks(); });
+      el('containerSelect').addEventListener('change', (e) => { state.container = e.target.value; render(); });
+      el('booksList').addEventListener('click', (e) => {
+        const d = e.target.closest('summary') && e.target.closest('details');
+        if (d) openShips[d.open ? 'delete' : 'add'](d.dataset.ship); // الحالة قبل التبديل
+      });
 
       el('quickAddForPublisherBtn').addEventListener('click', (e) => {
         const pub = e.currentTarget.dataset.pub;
@@ -1622,7 +1732,7 @@
         if (chip) {
           state.searchQuery = chip.dataset.chip;
           el('searchInput').value = chip.dataset.chip;
-          if (chip.dataset.chip) state.activeTab = 'ledger';
+          if (chip.dataset.chip && state.activeTab !== 'books') state.activeTab = 'ledger';
           render(); return;
         }
         const sel = e.target.closest('[data-select-pub]');
@@ -1681,7 +1791,7 @@
         } finally { setBusy(false); }
       });
       el('logoutBtn').addEventListener('click', () => askConfirm('تسجيل الخروج يمسح الرمز والبيانات من هذا الجهاز. ستحتاج الرمز للدخول مجددًا. هل تتابع؟', () => logout('')));
-      el('refreshBtn').addEventListener('click', () => run('list'));
+      el('refreshBtn').addEventListener('click', async () => { await run('list'); if (state.activeTab === 'books') loadBooks(true); });
       const autoSync = () => {
         if (accessCode && !document.hidden && !state.busy && Date.now() - lastSync > 60000) run('list', {}, true);
       };

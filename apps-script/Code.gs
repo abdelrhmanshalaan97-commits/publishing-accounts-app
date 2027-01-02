@@ -3,12 +3,14 @@
  */
 var SEED = null; /*SEED*/
 
-var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات';
+var T_TX = 'العمليات', T_PUB = 'الدور', T_USERS = 'المستخدمون', T_LOG = 'سجل التعديلات', T_SHIP = 'الحاويات', T_BOOK = 'كتب الحاويات';
 var HEAD = {};
 HEAD[T_TX] = ['المعرّف', 'التاريخ', 'دار النشر', 'النوع', 'المبلغ', 'الطرود', 'البيان', 'تاريخ الدفع', 'العملة', 'المرفق'];
 HEAD[T_PUB] = ['دار النشر', 'الجناح', 'المسؤول', 'التليفون', 'ملاحظة'];
 HEAD[T_USERS] = ['الاسم', 'الصلاحية', 'مفعّل', 'بصمة الرمز', 'تاريخ الإضافة'];
 HEAD[T_LOG] = ['الوقت', 'المستخدم', 'الإجراء', 'المعرّف', 'قبل', 'بعد'];
+HEAD[T_SHIP] = ['الحاوية', 'م', 'دار النشر', 'عدد الطرود', 'تاريخ الاستلام', 'المسؤول', 'التليفون', 'ملاحظة'];
+HEAD[T_BOOK] = ['الحاوية', 'م', 'الكرتونة', 'الكتاب', 'المؤلف', 'العدد', 'دار النشر'];
 var EDITOR = 'محرر', VIEWER = 'مشاهد', YES = 'نعم', NO = 'لا';
 var CUR = { '$': 'دولار', 'ج.م': 'جنيه مصري', 'ر.س': 'ريال سعودي', '£': 'جنيه إسترليني' };
 var FROM = 'عليه', TO = 'له';
@@ -94,6 +96,7 @@ function doPost(e) {
     var user = auth_(req.code);
     if (!user) return out_({ ok: false, error: 'unauthorized' });
     if (req.action === 'file') return out_({ ok: true, file: file_(req) });
+    if (req.action === 'books') return out_({ ok: true, shipments: shipments_() });
     if (req.action !== 'list' && user.role !== EDITOR) return out_({ ok: false, error: 'forbidden' });
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) return out_({ ok: false, error: 'busy' });
@@ -106,7 +109,7 @@ function doPost(e) {
       else if (req.action !== 'list') fail_('bad_request');
       SpreadsheetApp.flush();
       var snap = snapshot_();
-      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, files: typeof Drive !== 'undefined', result: extra });
+      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, files: typeof Drive !== 'undefined', books: !!ss_().getSheetByName(T_SHIP), result: extra });
     } finally { lock.releaseLock(); }
   } catch (err) {
     if (err && err.code) return out_({ ok: false, error: err.code });
@@ -231,6 +234,26 @@ function readTx_() {
     list.push({ row: row, tx: tx });
   });
   return { list: list, problems: problems };
+}
+
+/** محتويات الحاويات للعرض فقط. يرتبط الكتاب بطرده بعمودي «الحاوية» و«م». */
+function shipments_() {
+  if (!ss_().getSheetByName(T_SHIP)) return [];
+  var list = [], by = {};
+  var key = function (r) { return norm_(text_(r[0])) + '|' + latin_(text_(r[1])); };
+  rows_(T_SHIP).forEach(function (r) {
+    if (!text_(r[2])) return;
+    var s = { container: text_(r[0]), no: text_(r[1]), publisher: text_(r[2]), parcels: num_(r[3]) || 0,
+      date: r[4] instanceof Date ? date_(r[4]) : text_(r[4]), contact: text_(r[5]), phone: text_(r[6]), note: text_(r[7]), books: [] };
+    list.push(s);
+    by[key(r)] = s;
+  });
+  if (ss_().getSheetByName(T_BOOK)) rows_(T_BOOK).forEach(function (r) {
+    var s = by[key(r)];
+    // كل كتاب: [الكرتونة، الاسم، المؤلف، العدد]
+    if (s && text_(r[3])) s.books.push([text_(r[2]), text_(r[3]), text_(r[4]), num_(r[5]) || 0]);
+  });
+  return list;
 }
 
 function find_(id) {
