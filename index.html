@@ -342,17 +342,36 @@
     .m-mid { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
     .m-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); padding-top: 6px; border-top: 1px dashed var(--card-border); }
     .link-btn { background: none; border: none; padding: 0; cursor: pointer; font-weight: 700; font-size: 12px; }
-    .ship > summary { cursor: pointer; list-style: none; padding: 13px 14px; border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .ship > summary::-webkit-details-marker { display: none; }
-    .ship > summary::after { content: '▾'; color: var(--muted-foreground); }
-    .ship[open] > summary::after { content: '▴'; }
-    .ship > summary > div { flex: 1; min-width: 0; }
     .ship-name { font-weight: 800; font-size: 14px; }
     .ship-sub { font-size: 12px; color: var(--muted-foreground); line-height: 1.7; }
     .ship-body { padding: 10px 14px 14px; border-bottom: 1px solid var(--card-border); background: var(--content); }
     .carton { font-size: 12px; font-weight: 800; color: var(--primary); margin: 10px 0 2px; }
     .book { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--card-border); font-size: 13px; }
     .book b { white-space: nowrap; }
+    .ship { padding: 13px 14px; border-bottom: 1px solid var(--card-border); }
+    .ship-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; background: none; border: none; padding: 0; text-align: right; cursor: pointer; }
+    .ship-head > span:nth-child(2) { flex: 1; min-width: 0; }
+    .ship-head > span > span { display: block; }
+    .ship-no { min-width: 30px; height: 30px; padding: 0 6px; border-radius: 9px; background: var(--content); display: inline-grid !important; place-items: center; font-weight: 800; font-size: 12px; }
+    .ship-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .sec-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; border-radius: 14px; background: var(--content); border: 1px solid var(--border); }
+    .sec-nav button { padding: 11px 8px; border: none; border-radius: 10px; background: none; font-weight: 800; font-size: 15px; cursor: pointer; color: var(--muted-foreground); }
+    .sec-nav button.active { background: var(--primary); color: var(--primary-foreground); }
+    body.sec-containers .acc-only, body:not(.sec-containers) .cont-only { display: none !important; }
+    .cont-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .cont-bar select { flex: 1 1 180px; font-weight: 700; }
+    .cont-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; text-align: center; }
+    .cont-stats > div { background: var(--content); border-radius: 12px; padding: 9px 4px; font-size: 12px; color: var(--muted-foreground); }
+    .cont-stats b { display: block; font-size: 18px; color: var(--foreground); }
+    .modal.ship-modal { max-width: 720px; max-height: 94vh; max-height: 94dvh; overflow: auto; gap: 0; padding-bottom: 0; }
+    .ship-modal .input { font-size: 16px; }
+    .ship-save { position: sticky; bottom: 0; background: var(--card); padding: 12px 0; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    .ship-save .btn-primary { flex: 1; }
+    .bk { display: grid; grid-template-columns: 64px 1fr 72px 36px; gap: 6px; padding: 9px 0; border-bottom: 1px dashed var(--card-border); }
+    .bk .bk-title { grid-column: 1 / 4; }
+    .bk .input { padding: 8px 9px; min-width: 0; }
+    .bk-del { border: none; background: none; color: var(--error); font-size: 17px; cursor: pointer; }
+    #printArea { display: none; }
     .books-head { padding: 12px 14px; border-bottom: 1px solid var(--card-border); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
     /* Notices & Install Guide */
     .notice {
@@ -397,7 +416,21 @@
     .viewer .main-grid { grid-template-columns: 1fr; }
     .btn:disabled { opacity: .55; cursor: wait; }
     .cur-line { display: block; white-space: nowrap; }
+    @page sheets { size: A4; margin: 12mm 10mm 14mm; @bottom-center { content: counter(page); font-size: 10px; } }
     @media print {
+      body.sec-containers .container, body.sec-containers .modal-backdrop { display: none !important; }
+      body.sec-containers #printArea { display: block; page: sheets; color: #000; font-size: 12px; }
+      #printArea section + section { break-before: page; }
+      #printArea h1 { font-size: 20px; text-align: center; margin: 0 0 4px; }
+      #printArea h2 { font-size: 16px; text-align: center; margin: 0 0 4px; }
+      #printArea .p-sub { text-align: center; margin: 0 0 10px; }
+      #printArea table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      #printArea th, #printArea td { border: 1px solid #333; padding: 5px 6px; text-align: center; color: #000; background: #fff; white-space: normal; }
+      #printArea th { background: #e8eeec; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      #printArea tr { break-inside: avoid; }
+      #printArea tr.p-carton { break-after: avoid; }
+      #printArea tr.p-carton td { font-weight: 800; background: #f3f6f5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      #printArea td.p-r { text-align: right; }
       .no-print { display: none !important; }
       .kpi-grid { display: none !important; }
       body { background: #fff !important; color: #000 !important; }
@@ -431,7 +464,7 @@
       <div class="header-actions no-print">
         <button id="installBtn" type="button" class="btn btn-primary hidden">📲 تثبيت الأيقونة على الموبايل</button>
         <button id="installGuideBtn" type="button" class="btn">طريقة الأيقونة</button>
-        <select id="currencySelect" aria-label="عرض العملة" class="input input-sm">
+        <select id="currencySelect" aria-label="عرض العملة" class="input input-sm acc-only">
           <option value="">كل العملات</option>
           <option value="$">$ دولار</option>
           <option value="ج.م">ج.م جنيه مصري</option>
@@ -441,15 +474,20 @@
         <button id="refreshBtn" type="button" class="btn">تحديث</button>
         <button id="toggleToolsBtn" type="button" class="btn">خيارات الشيت</button>
         <div id="headerTools" class="mob-tools-row">
-          <label class="btn" data-write style="cursor:pointer;">
+          <label class="btn acc-only" data-write style="cursor:pointer;">
             استيراد CSV
             <input id="csvImportInput" type="file" accept=".csv,text/csv" class="hidden" />
           </label>
-          <button id="exportCsvBtn" type="button" class="btn">تصدير Excel/CSV</button>
+          <button id="exportCsvBtn" type="button" class="btn acc-only">تصدير Excel/CSV</button>
           <button id="logoutBtn" type="button" class="btn btn-danger">خروج</button>
         </div>
       </div>
     </header>
+
+    <nav id="secNav" class="sec-nav no-print hidden" aria-label="أقسام التطبيق">
+      <button id="secAccountsBtn" type="button">💰 الحسابات</button>
+      <button id="secContainersBtn" type="button">📦 الحاويات</button>
+    </nav>
 
     <!-- Notices -->
     <div id="noticeBar" class="notice no-print hidden">
@@ -464,10 +502,10 @@
       </div>
     </div>
 
-    <div id="problemBar" class="notice tint-error no-print hidden"></div>
+    <div id="problemBar" class="notice tint-error no-print hidden acc-only"></div>
 
     <!-- Global KPIs -->
-    <section class="kpi-grid" aria-label="ملخص الحسابات العام">
+    <section class="kpi-grid acc-only" aria-label="ملخص الحسابات العام">
       <div class="kpi-card">
         <div class="kpi-label">إجمالي عليه (منهم / لنا عند الدور)</div>
         <div id="globalFromTotal" class="kpi-value tabular-nums text-success">0</div>
@@ -489,7 +527,7 @@
     </section>
 
     <!-- Main Layout -->
-    <main class="main-grid">
+    <main class="main-grid acc-only">
       <!-- Entry Form -->
       <aside data-write class="card sticky-form no-print">
         <div class="form-head">
@@ -581,7 +619,7 @@
           <div class="search-row">
             <div class="search-wrap">
               <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>
-              <input id="searchInput" type="search" class="input" placeholder="ابحث باسم الدار أو الكتاب أو الجناح أو التليفون..." autocomplete="off" />
+              <input id="searchInput" type="search" class="input" placeholder="ابحث باسم الدار أو الجناح أو الشخص أو التليفون..." autocomplete="off" />
               <button id="clearSearchBtn" type="button" class="clear-search hidden" aria-label="مسح البحث">✕</button>
             </div>
             <button id="toggleDateFilterBtn" type="button" class="btn" style="padding:10px 12px;">تصفية بالتاريخ</button>
@@ -609,6 +647,7 @@
             </div>
             <div class="no-print" style="display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0;">
               <button id="quickAddForPublisherBtn" type="button" class="btn btn-primary">+ عملية لهذه الدار</button>
+              <button id="pubShipsBtn" type="button" class="btn hidden">📦 طرودها</button>
               <button id="exportPublisherCsvBtn" type="button" class="btn">تصدير كشفها</button>
               <button id="printStatementBtn" type="button" class="btn">طباعة</button>
             </div>
@@ -655,7 +694,6 @@
             <div class="tabs">
               <button id="tabPublishersBtn" type="button" class="tab-btn active">دور النشر (<span id="tabPubCount" class="tabular-nums">0</span>)</button>
               <button id="tabLedgerBtn" type="button" class="tab-btn">العمليات التفصيلية (<span id="tabTxCount" class="tabular-nums">0</span>)</button>
-              <button id="tabBooksBtn" type="button" class="tab-btn hidden">كتب الحاويات<span id="tabBooksCount" class="tabular-nums"></span></button>
             </div>
             <div id="listFilters" style="display:flex;gap:6px;align-items:center;">
               <select id="filterStatusSelect" aria-label="تصفية حسب الحالة" class="input input-sm">
@@ -714,15 +752,6 @@
             <div id="ledgerMobileList" class="mobile-list"></div>
           </div>
 
-          <!-- Container Books View -->
-          <div id="booksView" class="hidden">
-            <div class="books-head">
-              <span id="booksSummary" role="status"></span>
-              <select id="containerSelect" aria-label="الحاوية" class="input input-sm hidden no-print"></select>
-            </div>
-            <div id="booksList"></div>
-          </div>
-
           <div id="emptyState" class="empty hidden">
             <h3 id="emptyTitle">لا توجد نتائج مطابقة</h3>
             <p id="emptySub">جرّب كتابة جزء من اسم الدار أو رقم الجناح أو امسح البحث.</p>
@@ -731,10 +760,67 @@
       </section>
     </main>
 
+    <section class="cont-only" aria-label="الحاويات">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="cont-bar">
+          <select id="containerSelect" aria-label="الحاوية" class="input"></select>
+          <button id="printContBtn" type="button" class="btn">🖨 طباعة الحاوية</button>
+          <button id="addShipBtn" type="button" class="btn btn-primary" data-ship-edit>+ إضافة طرد</button>
+        </div>
+        <div class="cont-stats tabular-nums">
+          <div><b id="cShips">0</b>دار / بند</div>
+          <div><b id="cParcels">0</b>طرد</div>
+          <div><b id="cCopies">0</b>نسخة</div>
+        </div>
+        <input id="shipSearch" type="search" class="input" placeholder="ابحث باسم الدار أو الكتاب أو المؤلف..." autocomplete="off" aria-label="بحث في الحاوية" />
+        <div id="booksSummary" role="status" class="text-muted" style="font-size:12px;margin-top:6px;"></div>
+      </div>
+      <div id="booksList" class="card-flush"></div>
+    </section>
+
     <footer class="footer no-print">
       البيانات محفوظة في شيت جوجل المشترك
     </footer>
   </div>
+
+  <div id="shipModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="shipTitle">
+    <form id="shipForm" class="modal ship-modal" novalidate autocomplete="off">
+      <h3 id="shipTitle" style="margin-bottom:12px;">إضافة طرد</h3>
+      <div id="newContField" class="field">
+        <label for="shipContainer">الحاوية *</label>
+        <input id="shipContainer" class="input" list="containersList" placeholder="مثال: حاوية مصر 2027" maxlength="100" />
+        <datalist id="containersList"></datalist>
+      </div>
+      <div class="field">
+        <label for="shipPublisher">دار النشر أو البند *</label>
+        <input id="shipPublisher" class="input" list="publishersDatalist" maxlength="200" />
+      </div>
+      <div class="row-2">
+        <div class="field"><label for="shipParcels">عدد الطرود *</label><input id="shipParcels" type="number" inputmode="numeric" min="0" step="1" class="input" /></div>
+        <div class="field"><label for="shipDate">تاريخ الاستلام</label><input id="shipDate" class="input" placeholder="يوم/شهر/سنة" maxlength="30" /></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label for="shipContact">المسؤول</label><input id="shipContact" class="input" maxlength="200" /></div>
+        <div class="field"><label for="shipPhone">التليفون</label><input id="shipPhone" type="tel" dir="ltr" class="input" maxlength="50" /></div>
+      </div>
+      <div class="field"><label for="shipNote">ملاحظة</label><input id="shipNote" class="input" maxlength="1000" /></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+        <strong>الكتب</strong><span id="bkTotal" class="text-muted tabular-nums" style="font-size:12px;"></span>
+      </div>
+      <div id="bkRows"></div>
+      <div style="display:flex;gap:8px;padding:12px 0;">
+        <button id="bkAdd" type="button" class="btn">+ كتاب</button>
+        <button id="bkAddCarton" type="button" class="btn">+ كرتونة جديدة</button>
+      </div>
+      <div class="ship-save">
+        <button id="shipSaveBtn" type="submit" class="btn btn-primary btn-lg">حفظ الطرد</button>
+        <button id="shipCancelBtn" type="button" class="btn">إلغاء</button>
+      </div>
+      <p id="shipError" class="text-error" role="alert" style="margin:0;font-size:13px;font-weight:700;"></p>
+    </form>
+  </div>
+
+  <div id="printArea" dir="rtl"></div>
 
   <!-- Install Guide Modal -->
   <div id="fileModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-label="الفاتورة">
@@ -779,6 +865,7 @@
       const CODE_KEY = 'pub_accounts_app_code';
       const CACHE_KEY = 'pub_accounts_app_cache';
       const BOOKS_KEY = 'pub_accounts_app_books';
+      const SECTION_KEY = 'pub_accounts_app_section';
       const CURRENCY_KEY = 'pub_accounts_app_view_currency';
       let deferredInstallPrompt = null;
 
@@ -801,6 +888,8 @@
         shipments: null, // محتويات الحاويات، وnull قبل أول تحميل
         booksError: '',
         container: '',
+        section: 'accounts',
+        shipQuery: '',
         pendingDeleteId: null,
         pendingConfirmAction: null,
       };
@@ -845,7 +934,8 @@
         state.user = snap.user;
         state.files = !!snap.files;
         state.hasBooks = !!snap.books;
-        if (!state.hasBooks && state.activeTab === 'books') state.activeTab = 'publishers';
+        state.canEditShips = snap.books >= 2 && snap.user.role === 'محرر';
+        if (!state.hasBooks) state.section = 'accounts';
         el('fileField').classList.toggle('hidden', !state.files);
         const viewer = snap.user.role !== 'محرر';
         document.body.classList.toggle('viewer', viewer);
@@ -876,7 +966,8 @@
         accessCode = '';
         closeFile();
         safeDel(CODE_KEY); safeDel(CACHE_KEY); safeDel(BOOKS_KEY);
-        state.shipments = null; state.booksError = ''; state.container = ''; booksAt = 0; state.activeTab = 'publishers';
+        state.shipments = null; state.booksError = ''; state.container = ''; state.shipQuery = ''; el('shipSearch').value = ''; booksAt = 0; openShips.clear();
+        el('printArea').innerHTML = ''; closeShipForm(); state.section = 'accounts';
         state.transactions = []; state.publishersMeta = {}; state.user = null;
         resetForm(); render(); showLogin(msg);
       }
@@ -934,50 +1025,278 @@
       }
       const openShips = new Set();
       const shipKey = (s) => s.container + '|' + s.no;
-      function renderBooks(q) {
-        const all = state.shipments || [];
-        const names = [...new Set(all.map((s) => s.container))];
-        if (state.container && !names.includes(state.container)) state.container = '';
-        el('containerSelect').classList.toggle('hidden', names.length < 2);
-        el('containerSelect').innerHTML = '<option value="">كل الحاويات</option>'
-          + names.map((n) => `<option ${n === state.container ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+      const copiesOf = (books) => books.reduce((n, b) => n + b[3], 0);
+      const sumParcels = (ships) => ships.reduce((n, s) => n + s.parcels, 0);
+      const containerNames = () => [...new Set((state.shipments || []).map((s) => s.container))];
+      const inContainer = () => (state.shipments || []).filter((s) => s.container === state.container)
+        .sort((a, b) => Number(a.no) - Number(b.no));
+
+      function setSection(name) {
+        state.section = name;
+        safeSet(SECTION_KEY, name);
+        render();
+        if (name === 'containers') loadBooks();
+      }
+      function renderSection() {
+        const on = state.section === 'containers' && state.hasBooks;
+        document.body.classList.toggle('sec-containers', !!on);
+        el('secNav').classList.toggle('hidden', !state.hasBooks);
+        el('secAccountsBtn').classList.toggle('active', !on);
+        el('secContainersBtn').classList.toggle('active', !!on);
+        if (on) renderShips();
+      }
+      function renderShips() {
+        const names = containerNames();
+        // الأحدث إضافةً هي المعروضة أولًا
+        if (!names.includes(state.container)) state.container = names[names.length - 1] || '';
+        el('containerSelect').innerHTML = names.map((n) => `<option ${n === state.container ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')
+          + (state.canEditShips ? '<option value="+">＋ حاوية جديدة…</option>' : '');
+        el('containerSelect').value = state.container;
+        const ships = inContainer();
+        const q = normalizeText(state.shipQuery);
+        el('cShips').textContent = formatNum(ships.length);
+        el('cParcels').textContent = formatNum(sumParcels(ships));
+        el('cCopies').textContent = formatNum(copiesOf(ships.flatMap((s) => s.books)));
+        el('printContBtn').disabled = !ships.length;
+        el('addShipBtn').classList.toggle('hidden', !state.canEditShips);
         const shown = [];
-        for (const s of all) {
-          if (state.container && s.container !== state.container) continue;
+        for (const s of ships) {
           // البحث باسم الدار يعرض كل كتبها، والبحث باسم كتاب يعرض الكتب المطابقة وحدها
-          const byPub = !q || normalizeText([s.publisher, s.contact, s.phone].join(' ')).includes(q);
+          const byPub = !q || normalizeText([s.publisher, s.contact, s.phone, s.note].join(' ')).includes(q);
           const books = byPub ? s.books : s.books.filter((b) => normalizeText(b[1] + ' ' + b[2]).includes(q));
           if (byPub || books.length) shown.push({ s, books, byPub });
         }
-        const copies = (list) => list.reduce((n, b) => n + b[3], 0);
         const rows = shown.reduce((n, x) => n + x.books.length, 0);
-        const partial = shown.some((x) => !x.byPub);
-        el('tabBooksCount').textContent = state.shipments ? ` (${shown.length})` : '';
-        el('booksSummary').textContent = (state.shipments
-          ? `${partial ? '' : formatNum(shown.reduce((n, x) => n + x.s.parcels, 0)) + ' طرد · '}${formatNum(copies(shown.flatMap((x) => x.books)))} نسخة`
-          : state.booksError ? '' : 'جارٍ تحميل الكتب…') + (state.booksError ? ' ' + state.booksError : '');
+        el('booksSummary').textContent = [
+          !state.shipments && !state.booksError ? 'جارٍ تحميل الحاويات…' : '',
+          q && state.shipments ? `النتيجة: ${formatNum(shown.length)} دار · ${formatNum(copiesOf(shown.flatMap((x) => x.books)))} نسخة` : '',
+          state.booksError].filter(Boolean).join(' ');
         el('booksList').innerHTML = shown.map(({ s, books, byPub }) => {
+          const k = escapeHtml(shipKey(s));
           const open = openShips.has(shipKey(s)) || (q && rows <= 60);
           let carton = null;
-          const body = books.map((b) => {
+          const body = !open ? '' : books.map((b) => {
             const head = b[0] !== carton && b[0] ? `<div class="carton">كرتونة <bdi>${escapeHtml(b[0])}</bdi></div>` : '';
             carton = b[0];
             return `${head}<div class="book"><div>${escapeHtml(b[1])}${b[2] ? `<div class="ship-sub"><bdi>${escapeHtml(b[2])}</bdi></div>` : ''}</div><b class="tabular-nums">${formatNum(b[3])}</b></div>`;
           }).join('');
           const info = [s.date && `استلام <bdi>${escapeHtml(s.date)}</bdi>`, s.contact && escapeHtml(s.contact), s.note && escapeHtml(s.note)].filter(Boolean).join(' · ');
-          return `<details class="ship" data-ship="${escapeHtml(shipKey(s))}" ${open ? 'open' : ''}>
-            <summary><div>
-              <div class="ship-name">${escapeHtml(s.publisher)}</div>
-              <div class="ship-sub tabular-nums">${byPub ? `${formatNum(s.parcels)} طرد · ` : ''}${books.length ? formatNum(copies(books)) + ' نسخة' : 'بدون تفاصيل كتب'}${names.length > 1 ? ' · ' + escapeHtml(s.container) : ''}</div>
-              ${info ? `<div class="ship-sub">${info}</div>` : ''}
-            </div></summary>
-            <div class="ship-body">
-              ${s.phone ? `<a href="tel:${escapeHtml(s.phone)}" class="ship-sub">📞 <bdi>${escapeHtml(s.phone)}</bdi></a>` : ''}
-              ${body || '<div class="ship-sub">لا يوجد جدول كتب لهذا الطرد في الكشف.</div>'}
+          return `<div class="ship">
+            <button type="button" class="ship-head" data-ship-toggle="${k}" aria-expanded="${open ? 'true' : 'false'}">
+              <span class="ship-no tabular-nums">${escapeHtml(s.no)}</span>
+              <span>
+                <span class="ship-name">${escapeHtml(s.publisher)}</span>
+                <span class="ship-sub tabular-nums">${byPub ? `${formatNum(s.parcels)} طرد · ` : ''}${books.length ? formatNum(copiesOf(books)) + ' نسخة' : 'بدون تفاصيل كتب'}</span>
+                ${info ? `<span class="ship-sub">${info}</span>` : ''}
+              </span>
+              <span class="text-muted">${open ? '▴' : '▾'}</span>
+            </button>
+            ${!open ? '' : `<div class="ship-acts">
+              ${state.canEditShips && s.rev ? `<button type="button" class="btn" data-ship-open="${k}">✏️ تعديل</button>` : ''}
+              <button type="button" class="btn" data-ship-print="${k}">🖨 طباعة</button>
+              ${s.phone ? `<a class="btn" href="tel:${escapeHtml(s.phone)}">📞 <bdi>${escapeHtml(s.phone)}</bdi></a>` : ''}
+              ${state.canEditShips && s.rev ? `<button type="button" class="btn btn-danger" data-ship-del="${k}">حذف</button>` : ''}
             </div>
-          </details>`;
-        }).join('');
-        return shown.length > 0 || !state.shipments;
+            <div>${body || '<div class="ship-sub" style="margin-top:8px;">لا يوجد جدول كتب لهذا الطرد.</div>'}</div>`}
+          </div>`;
+        }).join('') || (state.shipments ? `<div class="empty"><h3>${q ? 'لا توجد نتائج مطابقة' : 'لا توجد طرود بعد'}</h3></div>` : '');
+      }
+
+      // ---- الطباعة: صفحة الملخص، ثم كل طرد في صفحة جديدة بكل كتبه
+      function buildPrint(ships, withSummary) {
+        const td = (v) => `<td>${escapeHtml(v)}</td>`;
+        const ltr = (v) => `<td><bdi>${escapeHtml(v)}</bdi></td>`;
+        const name = ships.length ? ships[0].container : '';
+        const summary = !withSummary ? '' : `<section><h1>كشف تعبئة ${escapeHtml(name)}</h1><p class="p-sub">ملخص الحاوية</p>
+          <table><thead><tr><th>م</th><th>اسم الدار</th><th>عدد الطرود</th><th>عدد النسخ</th><th>تاريخ الاستلام</th><th>المسؤول</th><th>التليفون</th><th>ملاحظة</th></tr></thead>
+          <tbody>${ships.map((s) => `<tr>${td(s.no)}<td class="p-r">${escapeHtml(s.publisher)}</td>${td(formatNum(s.parcels))}${td(s.books.length ? formatNum(copiesOf(s.books)) : '—')}${ltr(s.date)}${td(s.contact)}${ltr(s.phone)}${td(s.note)}</tr>`).join('')}
+          <tr><th colspan="2">الإجمالي</th><th>${formatNum(sumParcels(ships))}</th><th>${formatNum(copiesOf(ships.flatMap((s) => s.books)))}</th><th colspan="4"></th></tr></tbody></table></section>`;
+        const pages = ships.filter((s) => s.books.length || !withSummary).map((s) => {
+          let carton = null, n = 0;
+          const rows = s.books.map((b) => {
+            let head = '';
+            if (b[0] !== carton) { carton = b[0]; n = 0; if (carton) head = `<tr class="p-carton"><td colspan="4">كرتونة (<bdi>${escapeHtml(carton)}</bdi>)</td></tr>`; }
+            n += 1;
+            return `${head}<tr><td>${n}</td><td class="p-r">${escapeHtml(b[1])}</td>${ltr(b[2])}<td>${formatNum(b[3])}</td></tr>`;
+          }).join('');
+          const info = [`عدد الطرود: ${formatNum(s.parcels)}`, `عدد النسخ: ${formatNum(copiesOf(s.books))}`, s.date && `تاريخ الاستلام: <bdi>${escapeHtml(s.date)}</bdi>`,
+            s.contact && `المسؤول: ${escapeHtml(s.contact)}`, s.phone && `التليفون: <bdi>${escapeHtml(s.phone)}</bdi>`].filter(Boolean).join(' · ');
+          return `<section><h1>كشف تعبئة ${escapeHtml(s.container)}</h1><h2>${escapeHtml(s.no)} - ${escapeHtml(s.publisher)}</h2><p class="p-sub">${info}${s.note ? `<br>${escapeHtml(s.note)}` : ''}</p>
+            ${rows ? `<table><thead><tr><th style="width:8%">رقم</th><th>اسم الكتاب</th><th style="width:30%">اسم المؤلف</th><th style="width:12%">العدد</th></tr></thead><tbody>${rows}
+            <tr><th colspan="3">الإجمالي</th><th>${formatNum(copiesOf(s.books))}</th></tr></tbody></table>` : '<p class="p-sub">لا يوجد جدول كتب لهذا الطرد.</p>'}</section>`;
+        });
+        el('printArea').innerHTML = summary + pages.join('');
+      }
+      let printReady = 0;
+      function printShips(ships, withSummary) {
+        buildPrint(ships, withSummary);
+        printReady = Date.now();
+        const title = document.title;
+        document.title = withSummary ? ships[0].container : `${ships[0].container} - ${ships[0].publisher}`; // اسم ملف PDF
+        setTimeout(() => { window.print(); setTimeout(() => { document.title = title; }, 3000); }, 100);
+      }
+      // الطباعة من قائمة المتصفح تطبع الحاوية كاملة
+      window.addEventListener('beforeprint', () => {
+        if (state.section === 'containers' && Date.now() - printReady > 5000) buildPrint(inContainer(), true);
+      });
+
+      // ---- إضافة الطرود وتعديلها
+      let shipEdit = null, shipStart = '';
+      const SHIP_FIELDS = ['Container', 'Publisher', 'Parcels', 'Date', 'Contact', 'Phone', 'Note'];
+      const bookRow = (b) => `<div class="bk">
+        <input class="input bk-title" data-b="1" aria-label="اسم الكتاب" placeholder="اسم الكتاب" maxlength="500" value="${escapeHtml(b[1])}" />
+        <button type="button" class="bk-del" aria-label="حذف الكتاب">✕</button>
+        <input class="input" data-b="0" aria-label="الكرتونة" placeholder="كرتونة" maxlength="20" value="${escapeHtml(b[0])}" />
+        <input class="input" data-b="2" aria-label="المؤلف" placeholder="المؤلف" maxlength="300" value="${escapeHtml(b[2])}" />
+        <input class="input" data-b="3" aria-label="العدد" placeholder="العدد" type="number" inputmode="numeric" min="0" step="1" value="${escapeHtml(b[3])}" />
+      </div>`;
+      const readBooks = () => [...el('bkRows').children].map((r) => [0, 1, 2, 3].map((i) => r.querySelector(`[data-b="${i}"]`).value.trim()))
+        .filter((b) => b[1] || b[2] || b[3]);
+      const shipSnapshot = () => JSON.stringify([SHIP_FIELDS.map((f) => el('ship' + f).value), readBooks()]);
+      function bookTotals() {
+        const b = readBooks();
+        el('bkTotal').textContent = b.length ? `${formatNum(b.length)} سطر · ${formatNum(b.reduce((n, x) => n + (Number(x[3]) || 0), 0))} نسخة` : '';
+      }
+      function openShipForm(s, container) {
+        shipEdit = s || null;
+        el('shipTitle').textContent = s ? `تعديل الطرد رقم ${s.no}` : 'إضافة طرد';
+        el('containersList').innerHTML = containerNames().map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
+        el('shipContainer').value = s ? s.container : container;
+        el('shipContainer').disabled = !!s;
+        el('shipPublisher').value = s ? s.publisher : '';
+        el('shipParcels').value = s ? s.parcels : '';
+        el('shipDate').value = s ? s.date : todayISO().split('-').reverse().join('/');
+        el('shipContact').value = s ? s.contact : '';
+        el('shipPhone').value = s ? s.phone : '';
+        el('shipNote').value = s ? s.note : '';
+        el('bkRows').innerHTML = (s ? s.books : [['1', '', '', '']]).map(bookRow).join('');
+        el('shipError').textContent = '';
+        bookTotals();
+        shipStart = shipSnapshot();
+        el('shipModal').classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        el('shipForm').scrollTop = 0;
+        if (!s) el(container ? 'shipPublisher' : 'shipContainer').focus();
+      }
+      function closeShipForm() {
+        shipEdit = null;
+        el('shipModal').classList.add('hidden');
+        document.body.style.overflow = '';
+      }
+      function addBook(newCarton) {
+        const rows = el('bkRows').children;
+        const last = rows.length ? rows[rows.length - 1].querySelector('[data-b="0"]').value.trim() : '';
+        const end = Number((/(\d+)$/.exec(last) || [])[1]) || 0;
+        el('bkRows').insertAdjacentHTML('beforeend', bookRow([newCarton || !rows.length ? String(end + 1) : last, '', '', '']));
+        rows[rows.length - 1].querySelector('[data-b="1"]').focus();
+      }
+      /** يحفظ أو يحذف ويعيد رمز الخطأ، أو نصًا فارغًا عند النجاح. */
+      async function shipAction(action, data) {
+        if (state.busy) return 'wait';
+        const usedCode = accessCode;
+        setBusy(true);
+        el('shipSaveBtn').disabled = true;
+        try {
+          const res = await api(action, data);
+          if (usedCode !== accessCode) return 'wait';
+          state.shipments = res.shipments;
+          state.booksError = '';
+          booksAt = Date.now();
+          safeSet(BOOKS_KEY, JSON.stringify(res.shipments));
+          return '';
+        } catch (e) {
+          if (usedCode === accessCode && e.message === 'unauthorized') logout(ERRORS.unauthorized);
+          return e.message;
+        } finally { setBusy(false); el('shipSaveBtn').disabled = false; }
+      }
+      const SHIP_ERRORS = {
+        wait: 'انتظر حتى ينتهي الحفظ الحالي ثم أعد المحاولة.',
+        conflict: 'عدّل شخص آخر هذا الطرد أو حذفه. أغلق النافذة وراجع البيانات المحدّثة ثم أعد التعديل.',
+      };
+      const shipErrorText = (c) => SHIP_ERRORS[c] || ERRORS[c] || ERRORS.server;
+      async function submitShip() {
+        const v = (f) => el('ship' + f).value.trim();
+        const err = (m) => { el('shipError').textContent = m; };
+        const books = readBooks();
+        err('');
+        if (!v('Container')) return err('اكتب اسم الحاوية.');
+        if (!v('Publisher')) return err('اكتب اسم دار النشر أو البند.');
+        if (!/^\d+$/.test(v('Parcels'))) return err('اكتب عدد الطرود رقمًا صحيحًا.');
+        const bad = books.findIndex((b) => !b[1] || !/^\d+$/.test(b[3]));
+        if (bad >= 0) return err(`راجع الكتاب «${books[bad][1] || 'بدون اسم'}»: الاسم والعدد مطلوبان.`);
+        const same = containerNames().find((n) => normalizeText(n) === normalizeText(v('Container')));
+        const container = shipEdit ? shipEdit.container : same || v('Container');
+        const nextNo = () => String(Math.max(0, ...(state.shipments || []).filter((s) => s.container === container).map((s) => Number(s.no) || 0)) + 1);
+        const ship = { container, no: shipEdit ? shipEdit.no : (shipStartNo[container] ||= nextNo()), publisher: v('Publisher'), parcels: Number(v('Parcels')),
+          date: v('Date'), contact: v('Contact'), phone: v('Phone'), note: v('Note'), books: books.map((b) => [b[0], b[1], b[2], Number(b[3])]) };
+        let code = await shipAction('ship_save', { ship, rev: shipEdit ? shipEdit.rev : '' });
+        if (code === 'conflict') {
+          await loadBooks(true);
+          if (!shipEdit) { // أضاف شخص آخر طردًا بالرقم نفسه: نأخذ الرقم التالي
+            ship.no = shipStartNo[container] = nextNo();
+            code = await shipAction('ship_save', { ship, rev: '' });
+          }
+        }
+        if (code) { if (accessCode) err(shipErrorText(code)); return; }
+        delete shipStartNo[container];
+        const was = shipEdit;
+        state.container = container;
+        openShips.add(shipKey(ship));
+        closeShipForm();
+        render();
+        showNotice(was ? 'تم حفظ تعديل الطرد.' : `تمت إضافة الطرد رقم ${ship.no}.`, 'primary');
+      }
+      // رقم الطرد الجديد يثبت حتى ينجح الحفظ، فلا يتكرر الطرد عند إعادة الإرسال بعد انقطاع
+      const shipStartNo = {};
+      function bindShips() {
+        el('secAccountsBtn').addEventListener('click', () => setSection('accounts'));
+        el('secContainersBtn').addEventListener('click', () => setSection('containers'));
+        el('containerSelect').addEventListener('change', (e) => {
+          if (e.target.value === '+') { e.target.value = state.container; openShipForm(null, ''); return; }
+          state.container = e.target.value; render();
+        });
+        el('shipSearch').addEventListener('input', (e) => { state.shipQuery = e.target.value; renderShips(); });
+        el('addShipBtn').addEventListener('click', () => openShipForm(null, state.container));
+        el('printContBtn').addEventListener('click', () => printShips(inContainer(), true));
+        el('pubShipsBtn').addEventListener('click', () => {
+          state.shipQuery = el('shipSearch').value = el('resPublisherName').textContent;
+          setSection('containers');
+        });
+        el('booksList').addEventListener('click', (e) => {
+          const pick = (attr) => { const b = e.target.closest(`[data-ship-${attr}]`); return b && b.getAttribute(`data-ship-${attr}`); };
+          const get = (k) => state.shipments.find((s) => shipKey(s) === k);
+          const t = pick('toggle'), o = pick('open'), p = pick('print'), d = pick('del');
+          if (t) {
+            const open = e.target.closest('[data-ship-toggle]').getAttribute('aria-expanded') === 'true';
+            openShips[open ? 'delete' : 'add'](t);
+            renderShips();
+          } else if (o) openShipForm(get(o));
+          else if (p) printShips([get(p)], false);
+          else if (d) {
+            const s = get(d);
+            askConfirm(`حذف طرد «${s.publisher}» (رقم ${s.no}) وكل كتبه من ${s.container}؟`, async () => {
+              const code = await shipAction('ship_delete', { ship: { container: s.container, no: s.no }, rev: s.rev });
+              if (code === 'conflict') await loadBooks(true);
+              if (!accessCode) return;
+              render();
+              showNotice(code ? shipErrorText(code) : 'تم حذف الطرد.', code ? 'error' : 'primary');
+            });
+            el('confirmBar').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+        el('shipForm').addEventListener('submit', (e) => { e.preventDefault(); submitShip(); });
+        el('shipForm').addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+          e.preventDefault(); // Enter ينقل بين الكتب ولا يحفظ بالخطأ
+          if (e.target.dataset.b === '3') addBook(false);
+        });
+        el('shipCancelBtn').addEventListener('click', () => {
+          if (shipSnapshot() === shipStart || window.confirm('لم تُحفظ التغييرات. هل تريد الإغلاق؟')) closeShipForm();
+        });
+        el('bkAdd').addEventListener('click', () => addBook(false));
+        el('bkAddCarton').addEventListener('click', () => addBook(true));
+        el('bkRows').addEventListener('input', bookTotals);
+        el('bkRows').addEventListener('click', (e) => { if (e.target.closest('.bk-del')) { e.target.closest('.bk').remove(); bookTotals(); } });
       }
       const newId = () => 'tx_' + crypto.randomUUID();
       const MAX_FILE = 5 * 1024 * 1024;
@@ -1257,6 +1576,7 @@
       }
 
       function render() {
+        renderSection();
         el('currencySelect').value = state.currency;
         el('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
 
@@ -1343,6 +1663,7 @@
             el('resCounts').textContent = parcels > 0 ? `${parcels} / ${count}` : `${count}`;
             el('quickAddForPublisherBtn').dataset.pub = target.name;
             el('quickAddForPublisherBtn').classList.remove('hidden');
+            el('pubShipsBtn').classList.toggle('hidden', !state.hasBooks);
 
           } else {
             el('resPublisherName').textContent = `نتائج البحث: "${state.searchQuery.trim()}"`;
@@ -1353,6 +1674,7 @@
             el('resSheetNote').classList.add('hidden');
             el('resCounts').textContent = String(matchedTx.length);
             el('quickAddForPublisherBtn').classList.add('hidden');
+            el('pubShipsBtn').classList.add('hidden');
           }
           el('resNetBox').className = `net-box ${multi ? 'tint-primary' : m.boxClass}`;
           el('resNetCaption').textContent = (target ? '' : 'الإجمالي المجمّع — ') + (multi ? 'الصافي حسب العملة' : m.caption);
@@ -1373,15 +1695,10 @@
         el('tabPubCount').textContent = String(nameCount(matchedPubs));
         el('tabTxCount').textContent = String(matchedTx.length);
         const isPub = state.activeTab === 'publishers';
-        const isBooks = state.activeTab === 'books';
         el('tabPublishersBtn').className = `tab-btn ${isPub ? 'active' : ''}`;
-        el('tabLedgerBtn').className = `tab-btn ${!isPub && !isBooks ? 'active' : ''}`;
-        el('tabBooksBtn').className = `tab-btn ${isBooks ? 'active' : ''} ${state.hasBooks ? '' : 'hidden'}`;
-        el('booksView').classList.toggle('hidden', !isBooks);
-        el('listFilters').style.display = isBooks ? 'none' : 'flex';
-        const hasBookRows = renderBooks(q);
+        el('tabLedgerBtn').className = `tab-btn ${!isPub ? 'active' : ''}`;
         el('publishersView').classList.toggle('hidden', !isPub);
-        el('ledgerView').classList.toggle('hidden', isPub || isBooks);
+        el('ledgerView').classList.toggle('hidden', isPub);
 
         // Publishers Table & Mobile Cards
         el('publishersTableBody').innerHTML = matchedPubs.map((p) => {
@@ -1476,7 +1793,7 @@
           </div>`;
         }).join('');
 
-        const hasRows = isBooks ? hasBookRows : isPub ? matchedPubs.length > 0 : ledgerRows.length > 0;
+        const hasRows = isPub ? matchedPubs.length > 0 : ledgerRows.length > 0;
         el('emptyState').classList.toggle('hidden', hasRows);
       }
 
@@ -1679,12 +1996,7 @@
       el('sortSelect').addEventListener('change', (e) => { state.sortBy = e.target.value; render(); });
       el('tabPublishersBtn').addEventListener('click', () => { state.activeTab = 'publishers'; render(); });
       el('tabLedgerBtn').addEventListener('click', () => { state.activeTab = 'ledger'; render(); });
-      el('tabBooksBtn').addEventListener('click', () => { state.activeTab = 'books'; render(); loadBooks(); });
-      el('containerSelect').addEventListener('change', (e) => { state.container = e.target.value; render(); });
-      el('booksList').addEventListener('click', (e) => {
-        const d = e.target.closest('summary') && e.target.closest('details');
-        if (d) openShips[d.open ? 'delete' : 'add'](d.dataset.ship); // الحالة قبل التبديل
-      });
+      bindShips();
 
       el('quickAddForPublisherBtn').addEventListener('click', (e) => {
         const pub = e.currentTarget.dataset.pub;
@@ -1732,7 +2044,7 @@
         if (chip) {
           state.searchQuery = chip.dataset.chip;
           el('searchInput').value = chip.dataset.chip;
-          if (chip.dataset.chip && state.activeTab !== 'books') state.activeTab = 'ledger';
+          if (chip.dataset.chip) state.activeTab = 'ledger';
           render(); return;
         }
         const sel = e.target.closest('[data-select-pub]');
@@ -1791,9 +2103,9 @@
         } finally { setBusy(false); }
       });
       el('logoutBtn').addEventListener('click', () => askConfirm('تسجيل الخروج يمسح الرمز والبيانات من هذا الجهاز. ستحتاج الرمز للدخول مجددًا. هل تتابع؟', () => logout('')));
-      el('refreshBtn').addEventListener('click', async () => { await run('list'); if (state.activeTab === 'books') loadBooks(true); });
+      el('refreshBtn').addEventListener('click', async () => { await run('list'); if (state.section === 'containers') loadBooks(true); });
       const autoSync = () => {
-        if (accessCode && !document.hidden && !state.busy && Date.now() - lastSync > 60000) run('list', {}, true);
+        if (accessCode && !document.hidden && !state.busy && Date.now() - lastSync > 60000) run('list', {}, true).then(() => { if (state.section === 'containers') loadBooks(); });
       };
       document.addEventListener('visibilitychange', autoSync);
       window.addEventListener('online', autoSync);
@@ -1801,6 +2113,7 @@
 
       const cur = safeGet(CURRENCY_KEY);
       if (cur !== null) state.currency = cur;
+      if (safeGet(SECTION_KEY) === 'containers') state.section = 'containers';
       el('dateInput').value = todayISO();
       render();
       if (!API_URL) { showLogin('لم يُربط التطبيق بالشيت بعد (config.js).'); el('loginBtn').disabled = true; }
@@ -1808,7 +2121,7 @@
       else {
         showApp();
         try { const c = JSON.parse(safeGet(CACHE_KEY)); if (c) applySnapshot(c.snap, c.savedAt); } catch {}
-        run('list');
+        run('list').then(() => { if (state.section === 'containers') loadBooks(); });
       }
     })();
   </script>

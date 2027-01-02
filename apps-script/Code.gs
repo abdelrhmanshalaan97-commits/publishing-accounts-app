@@ -96,11 +96,16 @@ function doPost(e) {
     var user = auth_(req.code);
     if (!user) return out_({ ok: false, error: 'unauthorized' });
     if (req.action === 'file') return out_({ ok: true, file: file_(req) });
-    if (req.action === 'books') return out_({ ok: true, shipments: shipments_() });
-    if (req.action !== 'list' && user.role !== EDITOR) return out_({ ok: false, error: 'forbidden' });
+    if (req.action !== 'list' && req.action !== 'books' && user.role !== EDITOR) return out_({ ok: false, error: 'forbidden' });
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) return out_({ ok: false, error: 'busy' });
     try {
+      if (req.action === 'ship_save') saveShip_(req, user);
+      if (req.action === 'ship_delete') removeShip_(req, user);
+      if (/^(books|ship_save|ship_delete)$/.test(req.action)) {
+        SpreadsheetApp.flush();
+        return out_({ ok: true, shipments: shipments_() });
+      }
       var extra = {};
       if (req.action === 'save') save_(req, user);
       else if (req.action === 'delete') remove_(req, user);
@@ -109,7 +114,7 @@ function doPost(e) {
       else if (req.action !== 'list') fail_('bad_request');
       SpreadsheetApp.flush();
       var snap = snapshot_();
-      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, files: typeof Drive !== 'undefined', books: !!ss_().getSheetByName(T_SHIP), result: extra });
+      return out_({ ok: true, user: user, transactions: snap.tx, publishersMeta: snap.pubs, problems: snap.problems, files: typeof Drive !== 'undefined', books: ss_().getSheetByName(T_SHIP) ? 2 : 0, result: extra });
     } finally { lock.releaseLock(); }
   } catch (err) {
     if (err && err.code) return out_({ ok: false, error: err.code });
@@ -236,24 +241,94 @@ function readTx_() {
   return { list: list, problems: problems };
 }
 
-/** محتويات الحاويات للعرض فقط. يرتبط الكتاب بطرده بعمودي «الحاوية» و«م». */
+/** محتويات الحاويات. يرتبط الكتاب بطرده بعمودي «الحاوية» و«م». */
 function shipments_() {
   if (!ss_().getSheetByName(T_SHIP)) return [];
   var list = [], by = {};
-  var key = function (r) { return norm_(text_(r[0])) + '|' + latin_(text_(r[1])); };
   rows_(T_SHIP).forEach(function (r) {
     if (!text_(r[2])) return;
     var s = { container: text_(r[0]), no: text_(r[1]), publisher: text_(r[2]), parcels: num_(r[3]) || 0,
       date: r[4] instanceof Date ? date_(r[4]) : text_(r[4]), contact: text_(r[5]), phone: text_(r[6]), note: text_(r[7]), books: [] };
     list.push(s);
-    by[key(r)] = s;
+    by[shipKey_(r[0], r[1])] = s;
   });
   if (ss_().getSheetByName(T_BOOK)) rows_(T_BOOK).forEach(function (r) {
-    var s = by[key(r)];
+    var s = by[shipKey_(r[0], r[1])];
     // كل كتاب: [الكرتونة، الاسم، المؤلف، العدد]
     if (s && text_(r[3])) s.books.push([text_(r[2]), text_(r[3]), text_(r[4]), num_(r[5]) || 0]);
   });
+  list.forEach(function (s) { s.rev = shipRev_(s); });
   return list;
+}
+function shipKey_(container, no) { return norm_(text_(container)) + '|' + latin_(text_(no)); }
+function shipRev_(s) { return hash_(JSON.stringify([s.publisher, s.parcels, s.date, s.contact, s.phone, s.note, s.books])).slice(0, 16); }
+
+function saveShip_(req, user) {
+  var s = validShip_(req.ship), key = shipKey_(s.container, s.no), all = shipments_();
+  all.forEach(function (x) { if (norm_(x.container) === norm_(s.container)) s.container = x.container; });
+  var old = findShip_(all, key);
+  if (!old && req.rev) fail_('conflict');
+  if (old && !req.rev) { // إعادة إرسال بعد انقطاع: لا يُكرَّر الطرد
+    if (old.rev === shipRev_(s)) return;
+    fail_('conflict');
+  }
+  if (old && req.rev !== old.rev) fail_('conflict');
+  var row = [s.container, s.no, s.publisher, s.parcels, s.date, s.contact, s.phone, s.note], at = shipRows_(T_SHIP, key);
+  putBooks_(key, s.books.map(function (b) { return [s.container, s.no, b[0], b[1], b[2], b[3], s.publisher]; }));
+  if (at.length) write_(T_SHIP, at[at.length - 1], [row]); else append_(T_SHIP, [row]);
+  log_(user, old ? 'تعديل طرد' : 'إضافة طرد', s.container + ' / ' + s.no, old || '', s);
+}
+
+function removeShip_(req, user) {
+  var ship = req.ship || {}, key = shipKey_(ship.container, ship.no), old = findShip_(shipments_(), key);
+  if (!old) return;
+  if (req.rev !== old.rev) fail_('conflict');
+  putBooks_(key, []);
+  var at = shipRows_(T_SHIP, key);
+  sheet_(T_SHIP).deleteRow(at[at.length - 1]);
+  log_(user, 'حذف طرد', old.container + ' / ' + old.no, old, '');
+}
+
+function findShip_(list, key) {
+  return list.filter(function (x) { return shipKey_(x.container, x.no) === key; }).pop() || null;
+}
+function shipRows_(name, key) {
+  var at = [];
+  rows_(name).forEach(function (r, i) {
+    if (shipKey_(r[0], r[1]) === key && (name !== T_SHIP || text_(r[2]))) at.push(i + 2);
+  });
+  return at;
+}
+/** يستبدل كتب طرد واحد في مكانها: يكتب الجديد أولًا ثم يحذف القديم. */
+function putBooks_(key, add) {
+  var sh = sheet_(T_BOOK), at = shipRows_(T_BOOK, key), n = add.length;
+  if (n && at.length) {
+    sh.insertRowsBefore(at[0], n);
+    write_(T_BOOK, at[0], add);
+    at = at.map(function (r) { return r + n; });
+  } else append_(T_BOOK, add);
+  for (var i = at.length - 1; i >= 0;) {
+    var j = i;
+    while (j > 0 && at[j - 1] === at[j] - 1) j--;
+    sh.deleteRows(at[j], i - j + 1);
+    i = j - 1;
+  }
+}
+
+function validShip_(t) {
+  t = t || {};
+  var s = function (v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); };
+  var out = { container: s(t.container, 100), no: s(t.no, 6), publisher: s(t.publisher, 200), parcels: Math.floor(Number(t.parcels)),
+    date: s(t.date, 30), contact: s(t.contact, 200), phone: s(t.phone, 50), note: s(t.note, 1000) };
+  if (!Array.isArray(t.books) || t.books.length > 1000) fail_('bad_request');
+  out.books = t.books.map(function (b) {
+    if (!Array.isArray(b)) fail_('bad_request');
+    var q = Math.floor(Number(b[3]));
+    if (!s(b[1], 500) || !(q >= 0 && q <= 1e7)) fail_('bad_request');
+    return [s(b[0], 20), s(b[1], 500), s(b[2], 300), q];
+  });
+  if (!out.container || !/^[0-9]{1,6}$/.test(out.no) || !out.publisher || !(out.parcels >= 0 && out.parcels <= 100000)) fail_('bad_request');
+  return out;
 }
 
 function find_(id) {
@@ -330,7 +405,7 @@ function append_(name, values) {
   write_(name, row, values);
 }
 function log_(user, action, id, before, after) {
-  var j = function (v) { return v ? JSON.stringify(v) : ''; };
+  var j = function (v) { return v ? JSON.stringify(v).slice(0, 45000) : ''; };
   append_(T_LOG, [[new Date().toISOString(), user.name, action, id, j(before), j(after)]]);
 }
 /** يمنع تفسير النص كمعادلة. */
